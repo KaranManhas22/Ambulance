@@ -9,7 +9,9 @@ struct LoginScreen: View {
     @State private var phoneNumber = ""
     @FocusState private var isInputActive: Bool
     
-    // Limits input to 10 digits
+    // Allows our custom back button to pop the screen
+    @Environment(\.dismiss) private var dismiss
+    
     var isPhoneNumberValid: Bool {
         phoneNumber.count == 10
     }
@@ -19,22 +21,22 @@ struct LoginScreen: View {
             
             // 1. Top Bar (Back Button)
             Button(action: {
-                // Back action
+                dismiss() // Triggers the back navigation
             }) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundColor(.primary)
-                    .frame(width: 50, height: 50)
+                    .frame(width: 44, height: 44) // Standard iOS touch target size
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
             }
-            .padding(.top, 60)
+            // Removed top padding so it sits naturally under the dynamic island
+            .padding(.bottom, 16)
             
-            // 2. Trust Icon (New Feature)
+            // 2. Trust Icon
             Image(systemName: "cross.case.fill")
                 .font(.system(size: 36))
                 .foregroundColor(.red)
-                .padding(.top, 30)
                 .padding(.bottom, 16)
             
             // 3. Headers
@@ -51,9 +53,7 @@ struct LoginScreen: View {
             // 4. Input Fields
             HStack(spacing: 12) {
                 // Country Code Picker
-                Button(action: {
-                    // Action to change country code
-                }) {
+                Button(action: {}) {
                     HStack(spacing: 6) {
                         Text("🇮🇳")
                             .font(.system(size: 20))
@@ -71,21 +71,30 @@ struct LoginScreen: View {
                 TextField("00000 00000", text: $phoneNumber)
                     .font(.system(size: 20, weight: .medium))
                     .keyboardType(.numberPad)
-                    .focused($isInputActive)
+                    .focused($isInputActive) // Tracks if keyboard is open
                     .frame(height: 60)
                     .padding(.horizontal, 16)
                     .background(Color(.systemGray6))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .onChange(of: phoneNumber) { _, newValue in
-                        // Prevent entering more than 10 digits
                         if newValue.count > 10 {
                             phoneNumber = String(newValue.prefix(10))
+                        }
+                    }
+                    // A "Done" button right above the number pad
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer() // Pushes the Done button to the right
+                            Button("Done") {
+                                isInputActive = false // Dismisses keyboard
+                            }
+                            .font(.system(size: 16, weight: .bold))
                         }
                     }
             }
             .padding(.bottom, 32)
             
-            // 5. Quick Logins (New Feature for Speed)
+            // 5. Quick Logins
             VStack(spacing: 16) {
                 HStack {
                     VStack { Divider() }
@@ -112,7 +121,6 @@ struct LoginScreen: View {
                 
                 Button(action: {}) {
                     HStack {
-                        // Assuming you add a Google logo asset later, using a globe as placeholder
                         Image(systemName: "globe")
                             .font(.system(size: 20))
                         Text("Continue with Google")
@@ -128,7 +136,7 @@ struct LoginScreen: View {
             
             Spacer()
             
-            // 6. Legal & Trust Disclaimer (New Feature)
+            // 6. Legal & Trust Disclaimer
             Text("By continuing, you agree to our Terms of Service and Privacy Policy.")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
@@ -136,33 +144,36 @@ struct LoginScreen: View {
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 16)
             
-            // 7. Dynamic Continue Button
-            Button(action: {
-                // Trigger OTP send
-            }) {
+            // 7. Dynamic Continue Button / Navigation Link
+            // Ensure you have RideBookingView initialized properly here
+            NavigationLink(destination: RideBookingView()) {
                 Text("Continue")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 60)
-                    // Changes color based on whether 10 digits are entered
                     .background(isPhoneNumberValid ? Color.primary : Color.primary.opacity(0.3))
                     .clipShape(Capsule())
             }
             .disabled(!isPhoneNumberValid)
             .padding(.bottom, 10)
             
-        }
+        } // <-- PROPERLY CLOSED VSTACK
         .padding(.horizontal, 24)
+        // Forces the default Apple back button to hide so it doesn't overlap ours
+        .navigationBarBackButtonHidden(true)
+        // Dismisses the keyboard if the user taps anywhere on the background
+        .onTapGesture {
+            isInputActive = false
+        }
         .onAppear {
-            // Automatically pulls up the keyboard for instant typing
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 isInputActive = true
             }
         }
-    }
+    } // <-- PROPERLY CLOSED BODY
 }
 
-#Preview {
-    LoginScreen()
-}
+//#Preview {
+//    LoginScreen()
+//}
