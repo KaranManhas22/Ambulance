@@ -1,13 +1,73 @@
-//
-//  HomeScreen.swift
-//  Ambulance
-//
-//  Created by Karan Singh Manhas on 30/05/26.
-//
-
 import SwiftUI
 import MapKit
 import CoreLocation
+
+// MARK: - Data Models
+enum BookingStep {
+    case location
+    case ambulance
+}
+
+enum AmbulanceTier: String, CaseIterable {
+    case bls = "BLS"
+    case als = "ALS"
+    case icu = "ICU"
+    case neonatal = "Neonatal"
+    
+    var fullName: String {
+        switch self {
+        case .bls: return "Basic Life Support"
+        case .als: return "Advanced Life Support"
+        case .icu: return "Intensive Care Unit"
+        case .neonatal: return "Pediatric/Neonatal"
+        }
+    }
+    
+    var description: String {
+        switch self {
+        case .bls: return "For non-critical patients."
+        case .als: return "For critical patients & emergencies."
+        case .icu: return "A moving Intensive Care Unit."
+        case .neonatal: return "Specialized for newborns & children."
+        }
+    }
+    
+    var basePrice: Double {
+        switch self {
+        case .bls: return 50.0
+        case .als: return 120.0
+        case .icu: return 250.0
+        case .neonatal: return 200.0
+        }
+    }
+    
+    var includedEquipment: [String] {
+        switch self {
+        case .bls: return ["Oxygen Cylinder", "Stretcher", "First Aid Kit", "BP Monitor", "SpO₂ Monitor"]
+        case .als: return ["Cardiac Monitor", "Defibrillator", "Ventilator", "Oxygen Cylinder", "Emergency Medicines"]
+        case .icu: return ["Advanced Ventilator", "Multi-Parameter Monitor", "Defibrillator", "Syringe Pumps", "ICU Bed"]
+        case .neonatal: return ["Infant Incubator", "Pediatric Ventilator", "Neonatal Monitor", "Temperature Control"]
+        }
+    }
+
+    func includedEquipmentCredit(for item: String) -> Double {
+        switch item {
+        case "First Aid Kit", "BP Monitor", "SpO₂ Monitor", "Emergency Medicines": return 5
+        case "Oxygen Cylinder", "Stretcher", "Cardiac Monitor", "Neonatal Monitor", "Temperature Control": return 10
+        case "Defibrillator", "Syringe Pumps", "Infant Incubator": return 15
+        case "Ventilator", "Advanced Ventilator", "Multi-Parameter Monitor", "ICU Bed", "Pediatric Ventilator": return 20
+        default: return 5
+        }
+    }
+}
+
+struct EquipmentAddon: Identifiable, Hashable {
+    let id = UUID()
+    let name: String
+    let icon: String
+    let category: String
+    let price: Double
+}
 
 struct DropOffLocation: Identifiable {
     let id = UUID()
@@ -15,6 +75,7 @@ struct DropOffLocation: Identifiable {
     let coordinate: CLLocationCoordinate2D
 }
 
+// MARK: - Services
 final class LocationPermissionRequester: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
 
@@ -79,11 +140,16 @@ final class DropOffSearchService: NSObject, MKLocalSearchCompleterDelegate {
     }
 }
 
+// MARK: - Main View
 struct RideBookingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var visibleRegion: MKCoordinateRegion?
     @State private var isSheetPresented = true
+    @State private var sheetDetent: PresentationDetent = .height(300) // Controls sheet height dynamically
+    
+    @State private var currentStep: BookingStep = .location // Tracks which UI to show in sheet
+    
     @State private var dropOffQuery = ""
     @State private var completions: [MKLocalSearchCompletion] = []
     @State private var selectedDropOff: DropOffLocation?
@@ -118,17 +184,34 @@ struct RideBookingView: View {
             }
         }
         .sheet(isPresented: $isSheetPresented) {
-            BottomSheetContentView(
-                dropOffQuery: $dropOffQuery,
-                selectedDropOffTitle: selectedDropOff?.title,
-                isChoosingOnMap: $isChoosingOnMap,
-                completions: completions,
-                onQueryChanged: updateDropOffQuery,
-                onCompletionSelected: selectCompletion,
-                onClearDropOff: clearDropOff,
-                onConfirmMapLocation: confirmMapLocation
-            )
-            .presentationDetents([.height(300), .large])
+            Group {
+                if currentStep == .location {
+                    BottomSheetContentView(
+                        dropOffQuery: $dropOffQuery,
+                        selectedDropOffTitle: selectedDropOff?.title,
+                        isChoosingOnMap: $isChoosingOnMap,
+                        completions: completions,
+                        onQueryChanged: updateDropOffQuery,
+                        onCompletionSelected: selectCompletion,
+                        onClearDropOff: clearDropOff,
+                        onConfirmMapLocation: confirmMapLocation,
+                        onProceedToAmbulance: {
+                            withAnimation(.spring()) {
+                                currentStep = .ambulance
+                                sheetDetent = .large // Auto-expand sheet
+                            }
+                        }
+                    )
+                } else {
+                    AmbulanceSelectionSheetView(onBack: {
+                        withAnimation(.spring()) {
+                            currentStep = .location
+                            sheetDetent = .height(300) // Shrink sheet back down
+                        }
+                    })
+                }
+            }
+            .presentationDetents([.height(300), .large], selection: $sheetDetent)
             .presentationBackgroundInteraction(.enabled(upThrough: .height(300)))
             .presentationBackground(.regularMaterial)
             .presentationCornerRadius(30)
@@ -172,7 +255,6 @@ struct RideBookingView: View {
                 floatingButton(systemName: "chevron.left", color: .primary) {
                     dismiss()
                 }
-
                 Spacer()
             }
             .padding(.horizontal, 20)
@@ -184,7 +266,6 @@ struct RideBookingView: View {
 
             HStack {
                 Spacer()
-
                 floatingButton(systemName: "location.fill", color: .blue) {
                     withAnimation(.easeInOut(duration: 0.45)) {
                         cameraPosition = .userLocation(fallback: .automatic)
@@ -216,6 +297,8 @@ struct RideBookingView: View {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
             isChoosingOnMap = true
             route = nil
+            currentStep = .location // Reset to location step if they interact with map
+            sheetDetent = .height(300)
         }
 
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -339,6 +422,8 @@ struct RideBookingView: View {
     }
 }
 
+// MARK: - Subviews
+
 struct CenterDropOffPin: View {
     var body: some View {
         VStack(spacing: 0) {
@@ -366,6 +451,7 @@ struct BottomSheetContentView: View {
     let onCompletionSelected: (MKLocalSearchCompletion) -> Void
     let onClearDropOff: () -> Void
     let onConfirmMapLocation: () -> Void
+    let onProceedToAmbulance: () -> Void // NEW Action
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -477,7 +563,7 @@ struct BottomSheetContentView: View {
         if isChoosingOnMap {
             onConfirmMapLocation()
         } else {
-            print("Proceed to Ambulance Selection")
+            onProceedToAmbulance() // Trigger the transition
         }
     }
 }
@@ -552,6 +638,338 @@ struct DropOffInputField: View {
     }
 }
 
-#Preview {
-    RideBookingView()
+// MARK: - Ambulance Selection Sheet (Integrated)
+struct AmbulanceSelectionSheetView: View {
+    let onBack: () -> Void
+    
+    @State private var selectedTier: AmbulanceTier = .bls
+    @State private var selectedAddons: Set<EquipmentAddon> = []
+    @State private var removedIncludedEquipment: Set<String> = []
+    
+    let availableAddons = [
+        EquipmentAddon(name: "ECG Monitor", icon: "waveform.path.ecg", category: "Monitoring", price: 20.0),
+        EquipmentAddon(name: "Blood Glucose Monitor", icon: "drop.fill", category: "Monitoring", price: 10.0),
+        EquipmentAddon(name: "BiPAP/CPAP", icon: "lungs.fill", category: "Respiratory", price: 40.0),
+        EquipmentAddon(name: "Nebulizer", icon: "wind", category: "Respiratory", price: 15.0),
+        EquipmentAddon(name: "Trauma Kit", icon: "cross.case.fill", category: "Emergency", price: 30.0),
+        EquipmentAddon(name: "Spine Board", icon: "figure.walk", category: "Emergency", price: 25.0)
+    ]
+    
+    var totalFare: Double {
+        let removedEquipmentCredit = removedIncludedEquipment.reduce(0) { total, item in
+            total + selectedTier.includedEquipmentCredit(for: item)
+        }
+        return max(0, selectedTier.basePrice - removedEquipmentCredit) + selectedAddons.reduce(0) { $0 + $1.price }
+    }
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header with Back Button
+            HStack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.title2)
+                        .foregroundColor(.primary)
+                }
+                Text("Select Ambulance")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .padding(.leading, 8)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 16)
+            
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    
+                    // 1. Tier Selection
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 16) {
+                            ForEach(AmbulanceTier.allCases, id: \.self) { tier in
+                                TierCardView(tier: tier, isSelected: selectedTier == tier)
+                                    .onTapGesture {
+                                        withAnimation(.snappy) {
+                                            selectedTier = tier
+                                            selectedAddons.removeAll()
+                                            removedIncludedEquipment.removeAll()
+                                        }
+                                    }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    
+                    // 2. Included Facilities
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Included Facilities")
+                                .font(.headline)
+                            Spacer()
+                            Text("Tap to remove")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 20)
+                        
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 155), spacing: 10, alignment: .leading)],
+                            alignment: .leading,
+                            spacing: 10
+                        ) {
+                            ForEach(selectedTier.includedEquipment, id: \.self) { item in
+                                IncludedFacilityChip(
+                                    title: item,
+                                    credit: selectedTier.includedEquipmentCredit(for: item),
+                                    isIncluded: !removedIncludedEquipment.contains(item)
+                                ) {
+                                    withAnimation(.snappy) {
+                                        if removedIncludedEquipment.contains(item) {
+                                            removedIncludedEquipment.remove(item)
+                                        } else {
+                                            removedIncludedEquipment.insert(item)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                    }
+                    
+                    // 3. Add-ons
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Add-on Equipment")
+                            .font(.headline)
+                            .padding(.horizontal, 20)
+                        
+                        ForEach(Dictionary(grouping: availableAddons, by: { $0.category }).keys.sorted(), id: \.self) { category in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(category)
+                                    .font(.subheadline)
+                                    .foregroundColor(.blue)
+                                    .fontWeight(.semibold)
+                                
+                                ForEach(availableAddons.filter { $0.category == category }) { addon in
+                                    AddonRow(addon: addon, isSelected: selectedAddons.contains(addon)) {
+                                        if selectedAddons.contains(addon) {
+                                            selectedAddons.remove(addon)
+                                        } else {
+                                            selectedAddons.insert(addon)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 10)
+                        }
+                    }
+                }
+                .padding(.bottom, 100)
+            }
+            
+            // Bottom Booking Bar
+            VStack {
+                Divider()
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Estimated Fare")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Text("$\(totalFare, specifier: "%.2f")")
+                            .font(.title2)
+                            .fontWeight(.bold)
+                    }
+                    
+                    Spacer()
+                    
+                    Button(action: { print("Booking Confirmed!") }) {
+                        Text("Book Now")
+                            .font(.headline)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                            .padding(.vertical, 16)
+                            .padding(.horizontal, 32)
+                            .background(Color.blue) // Changed to standard blue to match your existing UI
+                            .cornerRadius(12)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            .background(.regularMaterial)
+        }
+    }
 }
+
+// MARK: - Ambulance UI Helpers
+struct TierCardView: View {
+    let tier: AmbulanceTier
+    let isSelected: Bool
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(tier.rawValue)
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .foregroundColor(isSelected ? .white : .primary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.white)
+                }
+            }
+            
+            Text(tier.fullName)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundColor(isSelected ? .white.opacity(0.9) : .secondary)
+            
+            Text(tier.description)
+                .font(.caption2)
+                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            
+            Spacer()
+            
+            Text("Base: $\(tier.basePrice, specifier: "%.0f")")
+                .font(.subheadline)
+                .fontWeight(.bold)
+                .foregroundColor(isSelected ? .white : .primary)
+        }
+        .padding()
+        .frame(width: 160, height: 160)
+        .background(isSelected ? Color.blue : Color.secondary.opacity(0.1))
+        .cornerRadius(16)
+    }
+}
+
+struct IncludedFacilityChip: View {
+    let title: String
+    let credit: Double
+    let isIncluded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: isIncluded ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .foregroundColor(isIncluded ? .green : .secondary)
+                    .font(.system(size: 15, weight: .semibold))
+
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(isIncluded ? .primary : .secondary)
+                    .strikethrough(!isIncluded)
+
+                if !isIncluded {
+                    Text("-$\(credit, specifier: "%.0f")")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.green)
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .background(isIncluded ? Color.secondary.opacity(0.15) : Color.green.opacity(0.12))
+            .clipShape(Capsule())
+            .overlay {
+                Capsule()
+                    .stroke(isIncluded ? Color.clear : Color.green.opacity(0.35), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isIncluded ? "Remove \(title)" : "Add \(title)")
+    }
+}
+
+struct AddonRow: View {
+    let addon: EquipmentAddon
+    let isSelected: Bool
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: addon.icon)
+                    .font(.title3)
+                    .foregroundColor(isSelected ? .blue : .secondary)
+                    .frame(width: 30)
+                
+                Text(addon.name)
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
+                
+                Spacer()
+                
+                Text("+$\(addon.price, specifier: "%.0f")")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                
+                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                    .font(.title3)
+                    .foregroundColor(isSelected ? .green : .gray)
+            }
+            .padding()
+            .background(isSelected ? Color.blue.opacity(0.1) : Color.secondary.opacity(0.1))
+            .cornerRadius(12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct FlowLayout: View {
+    let items: [String]
+    let content: (String) -> AnyView
+    
+    init(items: [String], @ViewBuilder content: @escaping (String) -> some View) {
+        self.items = items
+        self.content = { item in AnyView(content(item)) }
+    }
+    
+    var body: some View {
+        var width = CGFloat.zero
+        var height = CGFloat.zero
+        
+        return GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                ForEach(items, id: \.self) { item in
+                    content(item)
+                        .padding([.horizontal, .vertical], 4)
+                        .alignmentGuide(.leading, computeValue: { d in
+                            if (abs(width - d.width) > geometry.size.width) {
+                                width = 0
+                                height -= d.height
+                            }
+                            let result = width
+                            if item == items.last! {
+                                width = 0
+                            } else {
+                                width -= d.width
+                            }
+                            return result
+                        })
+                        .alignmentGuide(.top, computeValue: {d in
+                            let result = height
+                            if item == items.last! {
+                                height = 0
+                            }
+                            return result
+                        })
+                }
+            }
+        }
+        .frame(minHeight: 100)
+    }
+}
+//
+//#Preview {
+//    RideBookingView()
+//}
