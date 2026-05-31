@@ -2,6 +2,19 @@ import SwiftUI
 import MapKit
 import CoreLocation
 
+private let indianRupeeFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.currencyCode = "INR"
+    formatter.currencySymbol = "₹"
+    formatter.maximumFractionDigits = 0
+    return formatter
+}()
+
+private func formatINR(_ amount: Double) -> String {
+    indianRupeeFormatter.string(from: NSNumber(value: amount)) ?? "₹\(Int(amount.rounded()))"
+}
+
 // MARK: - Data Models
 enum BookingStep {
     case location
@@ -34,10 +47,10 @@ enum AmbulanceTier: String, CaseIterable {
     
     var basePrice: Double {
         switch self {
-        case .bls: return 50.0
-        case .als: return 120.0
-        case .icu: return 250.0
-        case .neonatal: return 200.0
+        case .bls: return 1500
+        case .als: return 3500
+        case .icu: return 7000
+        case .neonatal: return 6000
         }
     }
     
@@ -52,11 +65,11 @@ enum AmbulanceTier: String, CaseIterable {
 
     func includedEquipmentCredit(for item: String) -> Double {
         switch item {
-        case "First Aid Kit", "BP Monitor", "SpO₂ Monitor", "Emergency Medicines": return 5
-        case "Oxygen Cylinder", "Stretcher", "Cardiac Monitor", "Neonatal Monitor", "Temperature Control": return 10
-        case "Defibrillator", "Syringe Pumps", "Infant Incubator": return 15
-        case "Ventilator", "Advanced Ventilator", "Multi-Parameter Monitor", "ICU Bed", "Pediatric Ventilator": return 20
-        default: return 5
+        case "First Aid Kit", "BP Monitor", "SpO₂ Monitor", "Emergency Medicines": return 100
+        case "Oxygen Cylinder", "Stretcher", "Cardiac Monitor", "Neonatal Monitor", "Temperature Control": return 250
+        case "Defibrillator", "Syringe Pumps", "Infant Incubator": return 400
+        case "Ventilator", "Advanced Ventilator", "Multi-Parameter Monitor", "ICU Bed", "Pediatric Ventilator": return 600
+        default: return 100
         }
     }
 }
@@ -142,7 +155,6 @@ final class DropOffSearchService: NSObject, MKLocalSearchCompleterDelegate {
 
 // MARK: - Main View
 struct RideBookingView: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var visibleRegion: MKCoordinateRegion?
     @State private var isSheetPresented = true
@@ -159,6 +171,9 @@ struct RideBookingView: View {
     @State private var reverseGeocodeTask: Task<Void, Never>?
     @State private var locationService = LocationPermissionRequester()
     @State private var searchService = DropOffSearchService()
+    
+    // NEW: Logout State
+    @State private var showingLogoutAlert = false
 
     var body: some View {
         ZStack {
@@ -217,6 +232,18 @@ struct RideBookingView: View {
             .presentationCornerRadius(30)
             .interactiveDismissDisabled()
         }
+        // MARK: - Patient Logout Alert
+        .navigationBarBackButtonHidden(true)
+        .navigationBarHidden(true)
+        .alert("Log Out", isPresented: $showingLogoutAlert) {
+            Button("Cancel", role: .cancel) { }
+            Button("Log Out", role: .destructive) {
+                // Instantly signs out and triggers RootView to return to Login Screen
+                AuthManager.shared.signOut()
+            }
+        } message: {
+            Text("Are you sure you want to log out?")
+        }
     }
 
     private var mapView: some View {
@@ -233,13 +260,12 @@ struct RideBookingView: View {
                     .stroke(.blue, lineWidth: 5)
             }
         }
-        .onMapCameraChange(frequency: .continuous) { context in
-            visibleRegion = context.region
-            if isChoosingOnMap && dropOffQuery != "Locating..." {
-                dropOffQuery = "Locating..."
-            }
+        .onMapCameraChange(frequency: .continuous) { _ in
+            guard isChoosingOnMap, dropOffQuery != "Locating..." else { return }
+            dropOffQuery = "Locating..."
         }
         .onMapCameraChange(frequency: .onEnd) { context in
+            visibleRegion = context.region
             guard isChoosingOnMap else { return }
             reverseGeocode(coordinate: context.region.center)
         }
@@ -250,32 +276,43 @@ struct RideBookingView: View {
     }
 
     private var overlayControls: some View {
-        VStack {
-            HStack {
-                floatingButton(systemName: "chevron.left", color: .primary) {
-                    dismiss()
+        GeometryReader { proxy in
+            let topPadding = max(proxy.safeAreaInsets.top + 12, 58)
+            let bottomPadding = max(proxy.safeAreaInsets.bottom + 330, 330)
+
+            ZStack {
+                HStack {
+                    floatingButton(systemName: "person.crop.circle.fill", color: .blue) { }
+                        .accessibilityLabel("Patient profile")
+
+                    Spacer()
+
+                    floatingButton(systemName: "rectangle.portrait.and.arrow.right", color: .red) {
+                        showingLogoutAlert = true
+                    }
+                    .accessibilityLabel("Log out")
                 }
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 60)
-            .offset(y: hasAppeared ? 0 : -18)
-            .opacity(hasAppeared ? 1 : 0)
+                .padding(.horizontal, 20)
+                .padding(.top, topPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .offset(y: hasAppeared ? 0 : -18)
+                .opacity(hasAppeared ? 1 : 0)
 
-            Spacer()
-
-            HStack {
-                Spacer()
-                floatingButton(systemName: "location.fill", color: .blue) {
-                    withAnimation(.easeInOut(duration: 0.45)) {
-                        cameraPosition = .userLocation(fallback: .automatic)
+                HStack {
+                    Spacer()
+                    floatingButton(systemName: "location.fill", color: .blue) {
+                        withAnimation(.easeInOut(duration: 0.45)) {
+                            cameraPosition = .userLocation(fallback: .automatic)
+                        }
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, bottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .offset(y: hasAppeared ? 0 : 18)
+                .opacity(hasAppeared ? 1 : 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 330)
-            .offset(y: hasAppeared ? 0 : 18)
-            .opacity(hasAppeared ? 1 : 0)
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(.spring(response: 0.55, dampingFraction: 0.85), value: hasAppeared)
     }
@@ -293,11 +330,13 @@ struct RideBookingView: View {
         .buttonStyle(.plain)
     }
 
+    // ... [Rest of the Map logic remains completely identical] ...
+
     private func startChoosingOnMap() {
         withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
             isChoosingOnMap = true
             route = nil
-            currentStep = .location // Reset to location step if they interact with map
+            currentStep = .location
             sheetDetent = .height(300)
         }
 
@@ -647,13 +686,19 @@ struct AmbulanceSelectionSheetView: View {
     @State private var removedIncludedEquipment: Set<String> = []
     
     let availableAddons = [
-        EquipmentAddon(name: "ECG Monitor", icon: "waveform.path.ecg", category: "Monitoring", price: 20.0),
-        EquipmentAddon(name: "Blood Glucose Monitor", icon: "drop.fill", category: "Monitoring", price: 10.0),
-        EquipmentAddon(name: "BiPAP/CPAP", icon: "lungs.fill", category: "Respiratory", price: 40.0),
-        EquipmentAddon(name: "Nebulizer", icon: "wind", category: "Respiratory", price: 15.0),
-        EquipmentAddon(name: "Trauma Kit", icon: "cross.case.fill", category: "Emergency", price: 30.0),
-        EquipmentAddon(name: "Spine Board", icon: "figure.walk", category: "Emergency", price: 25.0)
+        EquipmentAddon(name: "ECG Monitor", icon: "waveform.path.ecg", category: "Monitoring", price: 500),
+        EquipmentAddon(name: "Blood Glucose Monitor", icon: "drop.fill", category: "Monitoring", price: 200),
+        EquipmentAddon(name: "BiPAP/CPAP", icon: "lungs.fill", category: "Respiratory", price: 1200),
+        EquipmentAddon(name: "Nebulizer", icon: "wind", category: "Respiratory", price: 300),
+        EquipmentAddon(name: "Trauma Kit", icon: "cross.case.fill", category: "Emergency", price: 800),
+        EquipmentAddon(name: "Spine Board", icon: "figure.walk", category: "Emergency", price: 600)
     ]
+
+    private var groupedAddons: [(category: String, addons: [EquipmentAddon])] {
+        Dictionary(grouping: availableAddons, by: { $0.category })
+            .map { (category: $0.key, addons: $0.value) }
+            .sorted { $0.category < $1.category }
+    }
     
     var totalFare: Double {
         let removedEquipmentCredit = removedIncludedEquipment.reduce(0) { total, item in
@@ -744,19 +789,21 @@ struct AmbulanceSelectionSheetView: View {
                             .font(.headline)
                             .padding(.horizontal, 20)
                         
-                        ForEach(Dictionary(grouping: availableAddons, by: { $0.category }).keys.sorted(), id: \.self) { category in
+                        ForEach(groupedAddons, id: \.category) { group in
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(category)
+                                Text(group.category)
                                     .font(.subheadline)
                                     .foregroundColor(.blue)
                                     .fontWeight(.semibold)
                                 
-                                ForEach(availableAddons.filter { $0.category == category }) { addon in
+                                ForEach(group.addons) { addon in
                                     AddonRow(addon: addon, isSelected: selectedAddons.contains(addon)) {
-                                        if selectedAddons.contains(addon) {
-                                            selectedAddons.remove(addon)
-                                        } else {
-                                            selectedAddons.insert(addon)
+                                        withAnimation(.snappy) {
+                                            if selectedAddons.contains(addon) {
+                                                selectedAddons.remove(addon)
+                                            } else {
+                                                selectedAddons.insert(addon)
+                                            }
                                         }
                                     }
                                 }
@@ -777,14 +824,15 @@ struct AmbulanceSelectionSheetView: View {
                         Text("Estimated Fare")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
-                        Text("$\(totalFare, specifier: "%.2f")")
+                        Text(formatINR(totalFare))
                             .font(.title2)
                             .fontWeight(.bold)
+                            .contentTransition(.numericText())
                     }
                     
                     Spacer()
                     
-                    Button(action: { print("Booking Confirmed!") }) {
+                    Button(action: {}) {
                         Text("Book Now")
                             .font(.headline)
                             .fontWeight(.bold)
@@ -799,6 +847,7 @@ struct AmbulanceSelectionSheetView: View {
                 .padding(.vertical, 16)
             }
             .background(.regularMaterial)
+            .animation(.snappy, value: totalFare)
         }
     }
 }
@@ -835,7 +884,7 @@ struct TierCardView: View {
             
             Spacer()
             
-            Text("Base: $\(tier.basePrice, specifier: "%.0f")")
+            Text("Base: \(formatINR(tier.basePrice))")
                 .font(.subheadline)
                 .fontWeight(.bold)
                 .foregroundColor(isSelected ? .white : .primary)
@@ -866,7 +915,7 @@ struct IncludedFacilityChip: View {
                     .strikethrough(!isIncluded)
 
                 if !isIncluded {
-                    Text("-$\(credit, specifier: "%.0f")")
+                    Text("-\(formatINR(credit))")
                         .font(.caption)
                         .fontWeight(.semibold)
                         .foregroundColor(.green)
@@ -905,7 +954,7 @@ struct AddonRow: View {
                 
                 Spacer()
                 
-                Text("+$\(addon.price, specifier: "%.0f")")
+                Text("+\(formatINR(addon.price))")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                 
@@ -925,51 +974,6 @@ struct AddonRow: View {
     }
 }
 
-struct FlowLayout: View {
-    let items: [String]
-    let content: (String) -> AnyView
-    
-    init(items: [String], @ViewBuilder content: @escaping (String) -> some View) {
-        self.items = items
-        self.content = { item in AnyView(content(item)) }
-    }
-    
-    var body: some View {
-        var width = CGFloat.zero
-        var height = CGFloat.zero
-        
-        return GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                ForEach(items, id: \.self) { item in
-                    content(item)
-                        .padding([.horizontal, .vertical], 4)
-                        .alignmentGuide(.leading, computeValue: { d in
-                            if (abs(width - d.width) > geometry.size.width) {
-                                width = 0
-                                height -= d.height
-                            }
-                            let result = width
-                            if item == items.last! {
-                                width = 0
-                            } else {
-                                width -= d.width
-                            }
-                            return result
-                        })
-                        .alignmentGuide(.top, computeValue: {d in
-                            let result = height
-                            if item == items.last! {
-                                height = 0
-                            }
-                            return result
-                        })
-                }
-            }
-        }
-        .frame(minHeight: 100)
-    }
+#Preview {
+    RideBookingView()
 }
-//
-//#Preview {
-//    RideBookingView()
-//}

@@ -45,7 +45,7 @@ struct OnboardingView: View {
 
                     Spacer()
 
-                    NavigationLink(destination: LoginScreen()) {
+                    NavigationLink(destination: RootView()) {
                         Text("Get Started")
                             .font(.title2)
                             .fontWeight(.bold)
@@ -85,6 +85,6 @@ struct OnboardingView: View {
     }
 }
 
-#Preview {
-    OnboardingView()
-}
+//#Preview {
+//    OnboardingView()
+//}

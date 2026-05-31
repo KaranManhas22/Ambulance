@@ -185,7 +185,7 @@
 //
 
 import SwiftUI
-
+import FirebaseAuth
 // MARK: - Role Definition
 enum UserRole: Hashable {
     case admin
@@ -197,131 +197,236 @@ struct LoginScreen: View {
     @State private var email = ""
     @State private var password = ""
     
-    // Navigation State
-    @State private var loggedInRole: UserRole? = nil
-    @State private var showError = false
+    // Auth States
+    @State private var isLoggingIn = false
+    @State private var errorMessage = ""
     
+    // Popup & Navigation States
+    @State private var showingRolePopup = false
+    @State private var navigateToDriverRegistration = false
+    @State private var navigateToUserRegistration = false
+    
+    @FocusState private var isInputActive: Bool
     @Environment(\.dismiss) private var dismiss
-
+    
     var isFormValid: Bool {
-        !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
+        !email.isEmpty && password.count >= 6
     }
 
     var body: some View {
-        // We use a NavigationStack here to manage the routing to the 3 different panels
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                
-                // 1. Top Bar (Back Button)
-                Button(action: {
-                    dismiss()
-                }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .frame(width: 44, height: 44)
-                        .background(Color(.systemGray6))
-                        .clipShape(Circle())
-                }
-                .padding(.bottom, 16)
-                
-                // 2. Trust Icon
-                Image(systemName: "cross.case.fill")
-                    .font(.system(size: 36))
-                    .foregroundColor(.red)
-                    .padding(.bottom, 16)
-                
-                // 3. Headers
-                Text("Welcome back")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.primary)
-                    .padding(.bottom, 8)
-                
-                Text("Enter your email and password to continue.")
-                    .font(.system(size: 18))
-                    .foregroundColor(.secondary)
-                    .padding(.bottom, 32)
-                
-                // 4. Input Fields
-                VStack(spacing: 16) {
-                    // Email Field
-                    TextField("Email address", text: $email)
-                        .font(.system(size: 18, weight: .medium))
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                        .frame(height: 60)
-                        .padding(.horizontal, 16)
-                        .background(Color(.systemGray6))
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    
-                    // Password Field
-                    SecureField("Password", text: $password)
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(height: 60)
-                        .padding(.horizontal, 16)
-                        .background(Color(.systemGray6))
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .padding(.bottom, 16)
-                
-                // Error Message
-                if showError {
-                    Text("Invalid email or password.")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.red)
-                        .padding(.bottom, 16)
-                }
-                
-                Spacer()
-                
-                // 5. Dynamic Login Button
-                Button(action: handleLogin) {
-                    Text("Login")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 60)
-                        .background(isFormValid ? Color.primary : Color.primary.opacity(0.3))
-                        .clipShape(Capsule())
-                }
-                .disabled(!isFormValid)
-                .padding(.bottom, 10)
-                
-            }
-            .padding(.horizontal, 24)
-            .navigationBarBackButtonHidden(true)
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 20)
             
-            // MARK: - The Routing Engine
-            // This listens to the loggedInRole variable and pushes the correct screen
-            .navigationDestination(item: $loggedInRole) { role in
-                switch role {
-                case .admin:
-                    adminHomeScreen()
-                case .driver:
-                    DriverRegistrationView()
-                case .user:
-                    // This is the map screen we built earlier!
-                    RideBookingView()
+//            // 1. Back Button
+//            Button(action: {
+//                dismiss()
+//            }) {
+//                Image(systemName: "chevron.left")
+//                    .font(.system(size: 20, weight: .semibold))
+//                    .foregroundColor(.primary)
+//                    .frame(width: 44, height: 44)
+//                    .background(Color(.systemGray6))
+//                    .clipShape(Circle())
+//            }
+//            .padding(.top, 10)
+//            .padding(.bottom, 24)
+//            
+            // 2. Trust Icon (Medical Briefcase)
+            Image(systemName: "cross.case.fill")
+                .font(.system(size: 36))
+                .foregroundColor(.red)
+                .padding(.bottom, 16)
+            
+            // 3. Headers
+            Text("Welcome back")
+                .font(.system(size: 34, weight: .bold))
+                .foregroundColor(.primary)
+                .padding(.bottom, 8)
+            
+            Text("Enter your credentials to access\nyour account.")
+                .font(.system(size: 18))
+                .foregroundColor(.secondary)
+                .padding(.bottom, 32)
+            
+            // 4. Input Fields
+            VStack(spacing: 16) {
+                // Email
+                HStack(spacing: 12) {
+                    Image(systemName: "envelope.fill")
+                        .foregroundColor(Color(.systemGray3))
+                        .frame(width: 24)
+                    
+                    TextField("Email Address", text: $email)
+                        .font(.system(size: 16, weight: .medium))
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.none)
+                        .autocorrectionDisabled()
+                        .focused($isInputActive)
+                }
+                .frame(height: 56)
+                .padding(.horizontal, 16)
+                .background(Color(.systemGray6))
+                .cornerRadius(16)
+                
+                // Password
+                HStack(spacing: 12) {
+                    Image(systemName: "lock.fill")
+                        .foregroundColor(Color(.systemGray3))
+                        .frame(width: 24)
+                    
+                    SecureField("Password", text: $password)
+                        .font(.system(size: 16, weight: .medium))
+                        .textInputAutocapitalization(.none)
+                        .autocorrectionDisabled()
+                }
+                .frame(height: 56)
+                .padding(.horizontal, 16)
+                .background(Color(.systemGray6))
+                .cornerRadius(16)
+            }
+            .padding(.bottom, 24)
+            
+            // 5. ERROR VIEW
+            if !errorMessage.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(errorMessage)
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .foregroundColor(.red)
+                .padding(.bottom, 16)
+                .transition(.opacity)
+            }
+            
+            // 6. Social Login Section
+            VStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.25))
+                        .frame(height: 1)
+                    Text("or")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.secondary)
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.25))
+                        .frame(height: 1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                
+                Button(action: {}) {
+                    HStack {
+                        Image(systemName: "applelogo")
+                            .font(.system(size: 20))
+                        Text("Continue with Apple")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                    .foregroundColor(.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(Color(.systemGray6))
+                    .cornerRadius(16)
+                }
+                
+                Button(action: {}) {
+                    HStack {
+                        Image(systemName: "globe") // Placeholder for Google Icon
+                            .font(.system(size: 20))
+                        Text("Continue with Google")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                    .foregroundColor(.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(Color(.systemGray6))
+                    .cornerRadius(16)
                 }
             }
+            .padding(.bottom, 32)
+            
+            // 7. Log In Button
+            Button(action: {
+                loginUser()
+            }) {
+                HStack {
+                    if isLoggingIn {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Log In")
+                    }
+                }
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(isFormValid ? .white : .secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                // Colors match your screenshot: dark gray when disabled, black/primary when active
+                .background(isFormValid ? Color.primary : Color(.systemGray4))
+                .cornerRadius(28) // Pill shape
+            }
+            .disabled(!isFormValid || isLoggingIn)
+            
+            // 8. Footer (Sign Up Popup Trigger)
+            HStack(spacing: 4) {
+                Spacer()
+                Text("Don't have an account?")
+                    .foregroundColor(.secondary)
+                Button(action: {
+                    showingRolePopup = true
+                }) {
+                    Text("Sign Up")
+                        .fontWeight(.bold)
+                        .foregroundColor(.blue)
+                }
+                Spacer()
+            }
+            .padding(.top, 28)
+            .padding(.bottom, 16)
+            
+            Spacer(minLength: 20)
+        }
+        .padding(.horizontal, 24)
+        .navigationBarHidden(true)
+        .navigationDestination(isPresented: $navigateToDriverRegistration) {
+            DriverRegistrationView()
+        }
+        .navigationDestination(isPresented: $navigateToUserRegistration) {
+            UserRegistrationView()
+        }
+        .onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        // MARK: - The Role Selection Popup
+        .confirmationDialog("Choose your account type", isPresented: $showingRolePopup, titleVisibility: .visible) {
+            
+            Button("I am a Driver") {
+                navigateToDriverRegistration = true
+            }
+            
+            Button("I need a Ride (Patient/User)") {
+                navigateToUserRegistration = true
+            }
+            
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Select how you want to use the app to continue registration.")
         }
     }
     
-    // MARK: - Hardcoded Login Logic
-    private func handleLogin() {
-        showError = false
+    // MARK: - Firebase Login Function
+    private func loginUser() {
+        errorMessage = ""
+        isLoggingIn = true
         
-        let cleanedEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
-        
-        if cleanedEmail == "admin@gmail.com" && password == "123" {
-            loggedInRole = .admin
-        } else if cleanedEmail == "driver@gmail.com" && password == "123" {
-            loggedInRole = .driver
-        } else if cleanedEmail == "user@gmail.com" && password == "123" {
-            loggedInRole = .user
-        } else {
-            showError = true
+        Auth.auth().signIn(withEmail: email, password: password) { result, error in
+            isLoggingIn = false
+            
+            if let error = error {
+                withAnimation {
+                    errorMessage = error.localizedDescription
+                }
+                return
+            }
+            // Success! AuthManager automatically routes the user to the correct Home Screen.
         }
     }
 }

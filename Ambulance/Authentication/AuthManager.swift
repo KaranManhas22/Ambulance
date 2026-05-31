@@ -1,60 +1,87 @@
-//
-//  AuthManager.swift
-//  Ambulance
-//
-//  Created by Karan Singh Manhas on 30/05/26.
-//
 import Foundation
-import Combine
 import FirebaseAuth
 import FirebaseFirestore
+import SwiftUI
+import Combine // <-- ADD THIS
 
-@MainActor
+// Ensure this block ONLY exists once in your entire project!
+enum loginRole {
+    case driver
+    case user
+    case loading
+    case none
+}
+
 class AuthManager: ObservableObject {
-    @Published var verificationId: String?
+    static let shared = AuthManager()
+    
+    @Published var currentRole: loginRole = .loading
     @Published var isAuthenticated = false
-    @Published var isNewUser = false
     
-    // 1. Send the OTP to the user's phone
-    func sendOTP(to phoneNumber: String) async throws {
-        // Firebase automatically handles the reCAPTCHA verification in the background
-        let id = try await PhoneAuthProvider.provider().verifyPhoneNumber(phoneNumber, uiDelegate: nil)
-        self.verificationId = id
+    private let auth = Auth.auth()
+    private let db = Firestore.firestore()
+    private var authStateHandle: AuthStateDidChangeListenerHandle?
+    
+    init() {
+        // Listen for Firebase Auth state changes
+        authStateHandle = auth.addStateDidChangeListener { [weak self] _, user in
+            guard let self = self else { return }
+            if let user = user {
+                self.isAuthenticated = true
+                self.currentRole = .loading
+                Task { await self.fetchUserRole(uid: user.uid) }
+            } else {
+                self.isAuthenticated = false
+                self.currentRole = .none
+            }
+        }
     }
     
-    // 2. Verify the code they typed in
-    func verifyOTP(code: String) async throws {
-        guard let verificationId = verificationId else { return }
-        
-        let credential = PhoneAuthProvider.provider().credential(
-            withVerificationID: verificationId,
-            verificationCode: code
-        )
-        
-        // Sign in with the credential
-        let authResult = try await Auth.auth().signIn(with: credential)
-        let uid = authResult.user.uid
-        
-        // 3. Check if user exists in Firestore
-        try await checkUserExists(uid: uid)
-    }
+    // Check Firestore to see if the UID belongs to a Driver or a User
+    func fetchUserRole(uid: String) async {
+            do {
+                print("🔍 Searching for profile with UID: \(uid)")
+                
+                // Check Driver
+                let driverDoc = try await db.collection("driverRegistration").document(uid).getDocument()
+                if driverDoc.exists {
+                    print("✅ Driver profile found! Redirecting to Driver Home...")
+                    await MainActor.run { self.currentRole = .driver }
+                    return
+                }
+                
+                // Check Patient. New registrations are stored in patientRegistration.
+                let patientDoc = try await db.collection("patientRegistration").document(uid).getDocument()
+                if patientDoc.exists {
+                    print("✅ Patient profile found! Redirecting to Map...")
+                    await MainActor.run { self.currentRole = .user }
+                    return
+                }
+
+                // Backward compatibility for older patient documents.
+                let userDoc = try await db.collection("users").document(uid).getDocument()
+                if userDoc.exists {
+                    print("✅ Patient profile found! Redirecting to Map...")
+                    await MainActor.run { self.currentRole = .user }
+                    return
+                }
+                
+                print("❌ No profile found for this UID in any role collection.")
+                await MainActor.run { self.currentRole = .none }
+                
+            } catch {
+                print("🚨 Firestore Error: \(error.localizedDescription)")
+                await MainActor.run { self.currentRole = .none }
+            }
+        }
     
-    // 4. The Routing Logic: Does this user exist?
-    private func checkUserExists(uid: String) async throws {
-        let db = Firestore.firestore()
-        
-        // Check both collections (Users and Drivers)
-        let patientDoc = try await db.collection("patients").document(uid).getDocument()
-        let driverDoc = try await db.collection("drivers").document(uid).getDocument()
-        
-        if patientDoc.exists || driverDoc.exists {
-            // User exists! Send them straight to the Map / Dashboard
-            self.isNewUser = false
-            self.isAuthenticated = true
-        } else {
-            // Brand new user! Route them to the Registration Screen
-            self.isNewUser = true
+    func signOut() {
+        do {
+            try auth.signOut()
+            self.currentRole = .none
             self.isAuthenticated = false
+        } catch {
+            print("Error signing out: \(error.localizedDescription)")
         }
     }
 }
