@@ -299,7 +299,7 @@ struct LoginScreen: View {
                 case .admin:
                     adminHomeScreen()
                 case .driver:
-                    DriverDashboardScreen()
+                    DriverRegistrationView()
                 case .user:
                     // This is the map screen we built earlier!
                     RideBookingView()
