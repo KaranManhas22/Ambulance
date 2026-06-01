@@ -385,6 +385,8 @@ struct LoginScreen: View {
             Spacer(minLength: 20)
         }
         .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationBarHidden(true)
         .navigationDestination(isPresented: $navigateToDriverRegistration) {
             DriverRegistrationView()
