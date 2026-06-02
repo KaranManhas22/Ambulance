@@ -1,6 +1,7 @@
 import SwiftUI
 import MapKit
 import CoreLocation
+import FirebaseFirestore
 
 private let indianRupeeFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
@@ -88,6 +89,21 @@ struct DropOffLocation: Identifiable {
     let coordinate: CLLocationCoordinate2D
 }
 
+struct BookingAlert: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let isSuccess: Bool
+    let bookingId: String?
+
+    init(title: String, message: String, isSuccess: Bool, bookingId: String? = nil) {
+        self.title = title
+        self.message = message
+        self.isSuccess = isSuccess
+        self.bookingId = bookingId
+    }
+}
+
 // MARK: - Services
 final class LocationPermissionRequester: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
@@ -171,6 +187,8 @@ struct RideBookingView: View {
     @State private var reverseGeocodeTask: Task<Void, Never>?
     @State private var locationService = LocationPermissionRequester()
     @State private var searchService = DropOffSearchService()
+    @State private var activeBooking: BookingRequest?
+    @State private var activeBookingListener: ListenerRegistration?
     
     // NEW: Logout State
     @State private var showingLogoutAlert = false
@@ -187,6 +205,11 @@ struct RideBookingView: View {
             }
 
             overlayControls
+
+            if let activeBooking {
+                bookingStatusOverlay(for: activeBooking)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .onAppear {
             guard !hasAppeared else { return }
@@ -197,6 +220,10 @@ struct RideBookingView: View {
                     completions = results
                 }
             }
+        }
+        .onDisappear {
+            activeBookingListener?.remove()
+            activeBookingListener = nil
         }
         .sheet(isPresented: $isSheetPresented) {
             Group {
@@ -218,12 +245,24 @@ struct RideBookingView: View {
                         }
                     )
                 } else {
-                    AmbulanceSelectionSheetView(onBack: {
-                        withAnimation(.spring()) {
-                            currentStep = .location
-                            sheetDetent = .height(300) // Shrink sheet back down
+                    AmbulanceSelectionSheetView(
+                        dropOff: selectedDropOff,
+                        route: route,
+                        onBack: {
+                            withAnimation(.spring()) {
+                                currentStep = .location
+                                sheetDetent = .height(300) // Shrink sheet back down
+                            }
+                        },
+                        onBookingCreated: { bookingId in
+                            startBookingStatusListener(bookingId: bookingId)
+                            withAnimation(.spring()) {
+                                currentStep = .location
+                                sheetDetent = .height(300)
+                            }
+                            clearDropOff()
                         }
-                    })
+                    )
                 }
             }
             .presentationDetents([.height(300), .large], selection: $sheetDetent)
@@ -315,6 +354,39 @@ struct RideBookingView: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(.spring(response: 0.55, dampingFraction: 0.85), value: hasAppeared)
+    }
+
+    private func bookingStatusOverlay(for booking: BookingRequest) -> some View {
+        VStack {
+            HStack(spacing: 12) {
+                Image(systemName: booking.status == "accepted" ? "checkmark.seal.fill" : "clock.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(booking.status == "accepted" ? .green : .orange)
+                    .frame(width: 40, height: 40)
+                    .background((booking.status == "accepted" ? Color.green : Color.orange).opacity(0.12))
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(booking.status == "accepted" ? "Driver accepted" : "Finding a driver")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(booking.status == "accepted" ? "Your ambulance is assigned for \(booking.dropOffTitle)." : "Nearby drivers can see your request now.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer()
+            }
+            .padding(14)
+            .background(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
+            .padding(.horizontal, 20)
+            .padding(.top, 116)
+
+            Spacer()
+        }
+        .allowsHitTesting(false)
     }
 
     private func floatingButton(systemName: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -427,6 +499,25 @@ struct RideBookingView: View {
         withAnimation(.easeInOut(duration: 0.45)) {
             cameraPosition = .userLocation(fallback: .automatic)
         }
+    }
+
+    private func startBookingStatusListener(bookingId: String) {
+        activeBookingListener?.remove()
+        activeBookingListener = Firestore.firestore()
+            .collection("bookings")
+            .document(bookingId)
+            .addSnapshotListener { snapshot, error in
+                guard error == nil,
+                      let booking = try? snapshot?.data(as: BookingRequest.self) else {
+                    return
+                }
+
+                DispatchQueue.main.async {
+                    withAnimation(.snappy) {
+                        activeBooking = booking
+                    }
+                }
+            }
     }
 
     private func fetchRoute() {
@@ -679,11 +770,16 @@ struct DropOffInputField: View {
 
 // MARK: - Ambulance Selection Sheet (Integrated)
 struct AmbulanceSelectionSheetView: View {
+    let dropOff: DropOffLocation?
+    let route: MKRoute?
     let onBack: () -> Void
+    let onBookingCreated: (String) -> Void
     
     @State private var selectedTier: AmbulanceTier = .bls
     @State private var selectedAddons: Set<EquipmentAddon> = []
     @State private var removedIncludedEquipment: Set<String> = []
+    @State private var isBooking = false
+    @State private var bookingAlert: BookingAlert?
     
     let availableAddons = [
         EquipmentAddon(name: "ECG Monitor", icon: "waveform.path.ecg", category: "Monitoring", price: 500),
@@ -705,6 +801,10 @@ struct AmbulanceSelectionSheetView: View {
             total + selectedTier.includedEquipmentCredit(for: item)
         }
         return max(0, selectedTier.basePrice - removedEquipmentCredit) + selectedAddons.reduce(0) { $0 + $1.price }
+    }
+
+    private var canBook: Bool {
+        dropOff != nil && !isBooking
     }
     
     var body: some View {
@@ -832,22 +932,90 @@ struct AmbulanceSelectionSheetView: View {
                     
                     Spacer()
                     
-                    Button(action: {}) {
-                        Text("Book Now")
-                            .font(.headline)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .padding(.vertical, 16)
-                            .padding(.horizontal, 32)
-                            .background(Color.blue) // Changed to standard blue to match your existing UI
-                            .cornerRadius(12)
+                    Button(action: bookAmbulance) {
+                        HStack(spacing: 8) {
+                            if isBooking {
+                                ProgressView()
+                                    .tint(.white)
+                            }
+                            Text(isBooking ? "Booking" : "Book Now")
+                                .font(.headline)
+                                .fontWeight(.bold)
+                        }
+                        .foregroundColor(.white)
+                        .padding(.vertical, 16)
+                        .padding(.horizontal, 32)
+                        .background(canBook ? Color.blue : Color.gray.opacity(0.55))
+                        .cornerRadius(12)
                     }
+                    .disabled(!canBook)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
             .background(.regularMaterial)
             .animation(.snappy, value: totalFare)
+        }
+        .alert(item: $bookingAlert) { alert in
+            Alert(
+                title: Text(alert.title),
+                message: Text(alert.message),
+                dismissButton: .default(Text("OK")) {
+                    if alert.isSuccess, let bookingId = alert.bookingId {
+                        onBookingCreated(bookingId)
+                    }
+                }
+            )
+        }
+    }
+
+    private func bookAmbulance() {
+        guard let dropOff else {
+            bookingAlert = BookingAlert(
+                title: "Choose destination",
+                message: "Please select a hospital or drop-off location before booking.",
+                isSuccess: false
+            )
+            return
+        }
+
+        isBooking = true
+
+        Task {
+            do {
+                let bookingId = try await FirebaseManager.shared.createBooking(
+                    pickupTitle: "Current Location",
+                    dropOffTitle: dropOff.title,
+                    dropOffLatitude: dropOff.coordinate.latitude,
+                    dropOffLongitude: dropOff.coordinate.longitude,
+                    ambulanceTier: selectedTier.rawValue,
+                    includedEquipment: selectedTier.includedEquipment.filter { !removedIncludedEquipment.contains($0) },
+                    removedIncludedEquipment: Array(removedIncludedEquipment).sorted(),
+                    addOns: selectedAddons.map(\.name).sorted(),
+                    estimatedFare: totalFare,
+                    routeDistanceMeters: route?.distance,
+                    expectedTravelTimeSeconds: route?.expectedTravelTime
+                )
+
+                await MainActor.run {
+                    isBooking = false
+                    bookingAlert = BookingAlert(
+                        title: "Booking requested",
+                        message: "Your ambulance request has been sent to nearby drivers.",
+                        isSuccess: true,
+                        bookingId: bookingId
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    isBooking = false
+                    bookingAlert = BookingAlert(
+                        title: "Booking failed",
+                        message: error.localizedDescription,
+                        isSuccess: false
+                    )
+                }
+            }
         }
     }
 }

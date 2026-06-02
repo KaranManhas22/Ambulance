@@ -1,240 +1,553 @@
-//
-//  DriverHomeScreen.swift
-//  Ambulance
-//
-//  Created by Karan Singh Manhas on 31/05/26.
-//
-
 import SwiftUI
+import FirebaseAuth
+import FirebaseFirestore
 
 struct DriverHomeScreen: View {
-    // State to handle the online/offline toggle
     @State private var isOnline = false
-    
-    // State for the logout confirmation alert
     @State private var showingLogoutAlert = false
-    
+    @State private var pendingBookings: [BookingRequest] = []
+    @State private var hiddenBookingIDs: Set<String> = []
+    @State private var bookingListener: ListenerRegistration?
+    @State private var acceptingBookingID: String?
+    @State private var driverAlert: DriverAlert?
+
     var body: some View {
-        ZStack {
-            // Main Background Color
-            Color(red: 0.95, green: 0.96, blue: 0.98)
-                .ignoresSafeArea()
-            
-            VStack(spacing: 24) {
-                // MARK: - Header
-                headerView
-                
-                Divider()
-                    .background(Color.gray.opacity(0.2))
-                    .padding(.horizontal)
-                
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 32) {
-                        // MARK: - Go Online Action Card
-                        goOnlineCard
-                        
-                        // MARK: - Today's Summary
-                        summarySection
-                        
-                        // MARK: - Log Out Button
-                        logoutButton
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    headerView
+
+                    statusCard
+
+                    if isOnline {
+                        requestQueueSection
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    .padding(.top, 10)
-                    .padding(.bottom, 30) // Extra padding at the bottom
+
+                    summarySection
+
+                    quickActionsSection
+
+                    logoutButton
+
+                    Spacer(minLength: 24)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+            }
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .navigationBarHidden(true)
+        }
+        .onChange(of: isOnline) { _, newValue in
+            if newValue {
+                startPendingBookingListener()
+            } else {
+                stopPendingBookingListener()
             }
         }
-        // Logout Confirmation Alert
+        .onDisappear {
+            stopPendingBookingListener()
+        }
         .alert("Log Out", isPresented: $showingLogoutAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Log Out", role: .destructive) {
-                // Triggers the AuthManager to sign out
-                // RootView will instantly detect this and kick the user back to the Login screen!
                 AuthManager.shared.signOut()
             }
         } message: {
             Text("Are you sure you want to log out?")
         }
+        .alert(item: $driverAlert) { alert in
+            Alert(
+                title: Text(alert.title),
+                message: Text(alert.message),
+                dismissButton: .default(Text("OK"))
+            )
+        }
     }
-    
-    // MARK: - Header View
+
     private var headerView: some View {
-        HStack {
-            // Profile Picture Placeholder
+        HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(Color(red: 0.88, green: 0.90, blue: 0.92))
-                    .frame(width: 50, height: 50)
-                
+                    .fill(Color.red.opacity(0.12))
+                    .frame(width: 58, height: 58)
                 Image(systemName: "person.fill")
-                    .font(.title2)
-                    .foregroundColor(.gray.opacity(0.8))
+                    .font(.system(size: 25, weight: .bold))
+                    .foregroundColor(.red)
             }
-            
-            // Name & Rating
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("Rajesh K.")
-                    .font(.title3)
-                    .fontWeight(.bold)
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundColor(.primary)
-                
-                Text("ALS Partner • 4.9★")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .fontWeight(.medium)
+                HStack(spacing: 6) {
+                    Text("ALS Partner")
+                    Text("•")
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.orange)
+                    Text("4.9")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.secondary)
             }
-            
+
             Spacer()
-            
-            // Notification Bell
-            ZStack(alignment: .topTrailing) {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 44, height: 44)
-                    .shadow(color: .black.opacity(0.04), radius: 5, y: 2)
-                
-                Image(systemName: "bell")
-                    .font(.system(size: 20))
-                    .foregroundColor(.primary)
-                
-                // Red Dot Indicator
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
-                    .offset(x: 2, y: -2)
+
+            Button(action: {}) {
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.red)
+                    .frame(width: 48, height: 48)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(Circle())
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
     }
-    
-    // MARK: - Go Online Card
-    private var goOnlineCard: some View {
-        VStack(spacing: 16) {
-            Button(action: {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(isOnline ? "Live request queue" : "You are offline")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundColor(.white)
+                    Text(isOnline ? "\(pendingBookings.count) pending request\(pendingBookings.count == 1 ? "" : "s") available. Accept one ride when ready." : "Go online to receive ambulance bookings")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+
+                Circle()
+                    .fill(isOnline ? Color.green : Color.white.opacity(0.25))
+                    .frame(width: 14, height: 14)
+                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 2))
+            }
+
+            if isOnline {
+                HStack(spacing: 10) {
+                    DriverStatusPill(icon: "antenna.radiowaves.left.and.right", title: "Listening")
+                    DriverStatusPill(icon: "bolt.heart.fill", title: "Emergency ready")
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
                     isOnline.toggle()
                 }
-            }) {
-                ZStack {
-                    Circle()
-                        .fill(isOnline ? Color.green : Color.white)
-                        .frame(width: 100, height: 100)
-                        .shadow(color: .black.opacity(0.06), radius: 10, y: 5)
-                    
+            } label: {
+                HStack(spacing: 10) {
                     Image(systemName: "power")
-                        .font(.system(size: 40, weight: .semibold))
-                        .foregroundColor(isOnline ? .white : .gray)
+                    Text(isOnline ? "Go Offline" : "Go Online")
+                }
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(isOnline ? .black : .white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(isOnline ? Color.white : Color.red)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(22)
+        .background(
+            LinearGradient(
+                colors: [Color.black, Color.red.opacity(0.88)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .red.opacity(0.16), radius: 18, y: 10)
+    }
+
+    private var requestQueueSection: some View {
+        DriverSectionCard(title: "Pending Requests") {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Choose one request to accept")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(pendingBookings.count)/10")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.red)
+                }
+
+                if pendingBookings.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundColor(.secondary)
+                        Text("Waiting for new bookings")
+                            .font(.system(size: 15, weight: .bold))
+                        Text("Pending patient requests will appear here automatically.")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                } else {
+                    ForEach(pendingBookings, id: \.id) { booking in
+                        DriverBookingRequestCard(
+                            booking: booking,
+                            isAccepting: acceptingBookingID == booking.id,
+                            onDecline: { hideBooking(booking) },
+                            onAccept: { acceptBooking(booking) }
+                        )
+                    }
                 }
             }
-            
-            VStack(spacing: 8) {
-                Text(isOnline ? "You're Online" : "Go Online")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(Color(red: 0.1, green: 0.15, blue: 0.25))
-                
-                Text(isOnline ? "Finding nearby requests..." : "Swipe up or tap to start")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .fontWeight(.medium)
-            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-        .background(Color(red: 0.90, green: 0.91, blue: 0.94))
-        .cornerRadius(30)
-        .padding(.horizontal, 20)
     }
-    
-    // MARK: - Summary Section
+
     private var summarySection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Today's Summary")
-                .font(.title3)
-                .fontWeight(.bold)
-                .foregroundColor(Color(red: 0.1, green: 0.15, blue: 0.25))
-                .padding(.horizontal, 20)
-            
-            HStack(spacing: 16) {
-                SummaryCardView(
-                    icon: "dollarsign",
-                    iconColor: .blue,
-                    iconBg: Color.blue.opacity(0.15),
-                    title: "Earnings",
-                    value: "₹4,200"
-                )
-                
-                SummaryCardView(
-                    icon: "waveform.path.ecg",
-                    iconColor: .orange,
-                    iconBg: Color.orange.opacity(0.15),
-                    title: "Rides",
-                    value: "4"
-                )
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Today")
+                .font(.system(size: 22, weight: .bold))
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                DriverMetricCard(icon: "indianrupeesign", title: "Earnings", value: "₹4,200", color: .green)
+                DriverMetricCard(icon: "waveform.path.ecg", title: "Rides", value: "4", color: .orange)
+                DriverMetricCard(icon: "clock.fill", title: "Online", value: "6h 20m", color: .blue)
+                DriverMetricCard(icon: "star.fill", title: "Rating", value: "4.9", color: .yellow)
             }
-            .padding(.horizontal, 20)
         }
     }
-    
-    // MARK: - Log Out Button
+
+    private var quickActionsSection: some View {
+        DriverSectionCard(title: "Quick Actions") {
+            VStack(spacing: 12) {
+                DriverActionRow(icon: "map.fill", title: "View assigned route", subtitle: "Open navigation and live trip map", color: .blue)
+                DriverActionRow(icon: "stethoscope", title: "Equipment status", subtitle: "Check ambulance readiness", color: .red)
+                DriverActionRow(icon: "phone.fill", title: "Contact support", subtitle: "Reach dispatch control", color: .green)
+            }
+        }
+    }
+
     private var logoutButton: some View {
-        Button(action: {
-            // Trigger the confirmation alert
-            showingLogoutAlert = true
-        }) {
-            HStack {
+        Button(action: { showingLogoutAlert = true }) {
+            HStack(spacing: 10) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                 Text("Log Out")
             }
-            .font(.headline)
+            .font(.system(size: 16, weight: .bold))
             .foregroundColor(.red)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
+            .frame(height: 56)
             .background(Color.red.opacity(0.1))
-            .cornerRadius(16)
+            .clipShape(Capsule())
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
+        .buttonStyle(.plain)
+    }
+
+    private func startPendingBookingListener() {
+        bookingListener?.remove()
+        bookingListener = Firestore.firestore()
+            .collection("bookings")
+            .whereField("status", isEqualTo: "pending")
+            .limit(to: 10)
+            .addSnapshotListener { snapshot, error in
+                if let error {
+                    driverAlert = DriverAlert(title: "Request sync failed", message: error.localizedDescription)
+                    return
+                }
+
+                let bookings = snapshot?.documents.compactMap { document in
+                    try? document.data(as: BookingRequest.self)
+                } ?? []
+
+                withAnimation(.snappy) {
+                    pendingBookings = bookings
+                        .filter { booking in
+                            guard let id = booking.id else { return false }
+                            return !hiddenBookingIDs.contains(id)
+                        }
+                        .sorted { $0.createdAt < $1.createdAt }
+                }
+            }
+    }
+
+    private func stopPendingBookingListener() {
+        bookingListener?.remove()
+        bookingListener = nil
+        pendingBookings = []
+        acceptingBookingID = nil
+    }
+
+    private func hideBooking(_ booking: BookingRequest) {
+        guard let id = booking.id else { return }
+        hiddenBookingIDs.insert(id)
+        withAnimation(.snappy) {
+            pendingBookings.removeAll { $0.id == id }
+        }
+    }
+
+    private func acceptBooking(_ booking: BookingRequest) {
+        guard let bookingId = booking.id else { return }
+        guard let driverId = Auth.auth().currentUser?.uid else {
+            driverAlert = DriverAlert(title: "Login required", message: "Please log in again before accepting a request.")
+            return
+        }
+
+        acceptingBookingID = bookingId
+        Firestore.firestore()
+            .collection("bookings")
+            .document(bookingId)
+            .updateData([
+                "status": "accepted",
+                "driverId": driverId,
+                "acceptedAt": Timestamp(date: Date())
+            ]) { error in
+                acceptingBookingID = nil
+
+                if let error {
+                    driverAlert = DriverAlert(title: "Accept failed", message: error.localizedDescription)
+                    return
+                }
+
+                withAnimation(.snappy) {
+                    pendingBookings.removeAll { $0.id == bookingId }
+                }
+
+                driverAlert = DriverAlert(
+                    title: "Request accepted",
+                    message: "You accepted the ride to \(booking.dropOffTitle)."
+                )
+            }
     }
 }
 
-// MARK: - Reusable Summary Card Component
-struct SummaryCardView: View {
-    let icon: String
-    let iconColor: Color
-    let iconBg: Color
+private struct DriverAlert: Identifiable {
+    let id = UUID()
     let title: String
-    let value: String
-    
+    let message: String
+}
+
+private struct DriverBookingRequestCard: View {
+    let booking: BookingRequest
+    let isAccepting: Bool
+    let onDecline: () -> Void
+    let onAccept: () -> Void
+
+    private var fareText: String {
+        "₹\(Int(booking.estimatedFare.rounded()))"
+    }
+
+    private var routeText: String {
+        guard let meters = booking.routeDistanceMeters else { return booking.ambulanceTier }
+        let kilometers = meters / 1000
+        if let seconds = booking.expectedTravelTimeSeconds {
+            let minutes = max(1, Int((seconds / 60).rounded()))
+            return String(format: "%.1f km • %d min", kilometers, minutes)
+        }
+        return String(format: "%.1f km", kilometers)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: icon)
-                .font(.title3)
-                .fontWeight(.semibold)
-                .foregroundColor(iconColor)
-                .frame(width: 44, height: 44)
-                .background(iconBg)
-                .clipShape(Circle())
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+            HStack(spacing: 12) {
+                Image(systemName: "cross.case.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Color.red)
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(booking.ambulanceTier)
+                        .font(.system(size: 17, weight: .bold))
+                    Text(routeText)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Text(fareText)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.red)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                DriverRouteRow(dotColor: .blue, title: "Pickup", value: booking.pickupTitle)
+                DriverRouteRow(dotColor: .red, title: "Drop-off", value: booking.dropOffTitle)
+            }
+
+            if !booking.addOns.isEmpty {
+                Text(booking.addOns.joined(separator: " • "))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
-                
-                Text(value)
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.primary)
+                    .lineLimit(2)
+            }
+
+            HStack(spacing: 12) {
+                Button(action: onDecline) {
+                    Text("Skip")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.red)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(Color.red.opacity(0.1))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isAccepting)
+
+                Button(action: onAccept) {
+                    HStack(spacing: 8) {
+                        if isAccepting {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(isAccepting ? "Accepting" : "Accept")
+                    }
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Color.black)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isAccepting)
             }
         }
-        .padding(20)
+        .padding(14)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+private struct DriverStatusPill: View {
+    let icon: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+        }
+        .foregroundColor(.white)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(Color.white.opacity(0.16))
+        .clipShape(Capsule())
+    }
+}
+
+private struct DriverSectionCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+            content
+        }
+        .padding(18)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
+    }
+}
+
+private struct DriverMetricCard: View {
+    let icon: String
+    let title: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(color)
+                .frame(width: 36, height: 36)
+                .background(color.opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 24, weight: .bold))
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .cornerRadius(24)
-        .shadow(color: .black.opacity(0.03), radius: 10, y: 5)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
+    }
+}
+
+private struct DriverRouteRow: View {
+    let dotColor: Color
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 12, height: 12)
+                .background(Circle().fill(dotColor.opacity(0.14)).frame(width: 24, height: 24))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.secondary)
+                Text(value)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.primary)
+            }
+
+            Spacer()
+        }
+    }
+}
+
+private struct DriverActionRow: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(color)
+                .frame(width: 38, height: 38)
+                .background(color.opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+                Text(subtitle)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 }
 

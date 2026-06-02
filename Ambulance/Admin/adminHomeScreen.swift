@@ -3,346 +3,414 @@ import SwiftUI
 struct adminHomeScreen: View {
     var body: some View {
         TabView {
-            DashboardView()
+            AdminDashboardView()
                 .tabItem {
-                    Label("Home", systemImage: "square.grid.2x2.fill")
+                    Label("Overview", systemImage: "rectangle.grid.2x2.fill")
                 }
-            
-            Text("Fleet View")
-                .tabItem {
-                    Label("Fleet", systemImage: "map")
-                }
-            
-            Text("Alerts View")
-                .tabItem {
-                    Label("Alerts", systemImage: "exclamationmark.triangle")
-                }
-                .badge("!") // Simulates the red dot
-            
-            Text("Dispatch View")
-                .tabItem {
-                    Label("Dispatch", systemImage: "dot.radiowaves.left.and.right")
-                }
+
+            AdminPlaceholderView(
+                title: "Fleet",
+                subtitle: "Track ambulance availability and live vehicle status.",
+                icon: "map.fill"
+            )
+            .tabItem {
+                Label("Fleet", systemImage: "map.fill")
+            }
+
+            AdminPlaceholderView(
+                title: "Alerts",
+                subtitle: "Critical delays, cancellations, and dispatch exceptions.",
+                icon: "exclamationmark.triangle.fill"
+            )
+            .tabItem {
+                Label("Alerts", systemImage: "exclamationmark.triangle.fill")
+            }
+            .badge(3)
+
+            AdminPlaceholderView(
+                title: "Dispatch",
+                subtitle: "Assign drivers and monitor active emergency requests.",
+                icon: "dot.radiowaves.left.and.right"
+            )
+            .tabItem {
+                Label("Dispatch", systemImage: "dot.radiowaves.left.and.right")
+            }
         }
-        .tint(.indigo)
-        .preferredColorScheme(.dark)
+        .tint(.red)
     }
 }
 
-// MARK: - Main Dashboard View
-struct DashboardView: View {
+private struct AdminDashboardView: View {
+    private let stats = [
+        AdminStat(title: "Active", value: "12", caption: "Emergencies", icon: "cross.case.fill", color: .red),
+        AdminStat(title: "Available", value: "45", caption: "Ambulances", icon: "box.truck.fill", color: .green),
+        AdminStat(title: "Response", value: "8.2", caption: "Avg min", icon: "clock.fill", color: .blue),
+        AdminStat(title: "Online", value: "86", caption: "Drivers", icon: "person.2.fill", color: .orange)
+    ]
+
     var body: some View {
-        ZStack {
-            // Background Gradient
-            LinearGradient(
-                colors: [Color(red: 0.15, green: 0.15, blue: 0.25), .black, .black],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            
-            ScrollView {
-                VStack(spacing: 24) {
-                    HeaderView()
-                    
-                    // Top Stat Cards
-                    HStack(spacing: 16) {
-                        StatCardView(
-                            icon: "waveform.path.ecg",
-                            value: "12",
-                            title: "Active\nEmergencies",
-                            backgroundColor: Color.red.opacity(0.8),
-                            showIndicator: true
-                        )
-                        
-                        StatCardView(
-                            icon: "box.truck",
-                            value: "45",
-                            title: "Fleet\nAvailable",
-                            backgroundColor: Color.green.opacity(0.8),
-                            showIndicator: false
-                        )
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    AdminHeaderView()
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                        ForEach(stats) { stat in
+                            AdminStatCard(stat: stat)
+                        }
                     }
-                    
-                    LiveMetricsView()
-                    
-                    // NEW: Equipment & Specification Configuration
-                    AmbulanceConfigView()
-                    
-                    CriticalIncidentsView()
+
+                    DispatchPulseCard()
+
+                    AdminSection(title: "Fleet Readiness", actionTitle: "Manage") {
+                        VStack(spacing: 14) {
+                            AdminProgressRow(title: "BLS Units", value: "26 / 34", progress: 0.76, color: .green)
+                            AdminProgressRow(title: "ALS Units", value: "12 / 18", progress: 0.67, color: .blue)
+                            AdminProgressRow(title: "ICU Units", value: "7 / 11", progress: 0.64, color: .red)
+                        }
+                    }
+
+                    AdminSection(title: "Priority Incidents", actionTitle: "View All") {
+                        VStack(spacing: 12) {
+                            AdminIncidentRow(
+                                severity: "High",
+                                title: "ETA delayed",
+                                detail: "Amb-402 blocked near MG Road",
+                                icon: "exclamationmark.triangle.fill",
+                                color: .red
+                            )
+                            AdminIncidentRow(
+                                severity: "Medium",
+                                title: "Equipment check due",
+                                detail: "ALS-118 defibrillator inspection",
+                                icon: "stethoscope",
+                                color: .orange
+                            )
+                        }
+                    }
+
+                    AdminSection(title: "Configuration", actionTitle: nil) {
+                        AdminConfigurationCard()
+                    }
+
+                    Spacer(minLength: 22)
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 10)
+                .padding(.top, 16)
             }
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .navigationBarHidden(true)
         }
     }
 }
 
-// MARK: - Header
-struct HeaderView: View {
+private struct AdminHeaderView: View {
     var body: some View {
-        HStack {
-            Button(action: {}) {
-                Image(systemName: "bell")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.15))
-                    .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Command Center")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundColor(.primary)
+                    Text("Live emergency operations")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Button(action: {}) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.red)
+                        .frame(width: 48, height: 48)
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
             }
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Command Center")
-                    .font(.subheadline)
-                    .foregroundColor(.gray)
-                Text("System Overview")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-            }
-            .padding(.leading, 8)
-            
-            Spacer()
-            
-            Button(action: {}) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.15))
-                    .clipShape(Circle())
+
+            HStack(spacing: 10) {
+                AdminStatusPill(icon: "circle.fill", title: "System online", color: .green)
+                AdminStatusPill(icon: "bolt.fill", title: "3 urgent", color: .red)
             }
         }
     }
 }
 
-// MARK: - Stat Card
-struct StatCardView: View {
-    var icon: String
-    var value: String
-    var title: String
-    var backgroundColor: Color
-    var showIndicator: Bool
-    
+private struct AdminStat: Identifiable {
+    let id = UUID()
+    let title: String
+    let value: String
+    let caption: String
+    let icon: String
+    let color: Color
+}
+
+private struct AdminStatCard: View {
+    let stat: AdminStat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: stat.icon)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(stat.color)
+                    .frame(width: 34, height: 34)
+                    .background(stat.color.opacity(0.12))
+                    .clipShape(Circle())
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stat.value)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundColor(.primary)
+                Text(stat.caption)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+
+            Text(stat.title)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(stat.color)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 164)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
+    }
+}
+
+private struct DispatchPulseCard: View {
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.red, Color.black.opacity(0.92)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(height: 190)
+                .shadow(color: .red.opacity(0.18), radius: 20, y: 10)
+
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Label("Live Dispatch", systemImage: "waveform.path.ecg")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text("NOW")
+                        .font(.system(size: 12, weight: .black))
+                        .foregroundColor(.red)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white)
+                        .clipShape(Capsule())
+                }
+
+                Spacer()
+
+                Text("12 emergency calls active")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundColor(.white)
+
+                Text("4 units en route, 2 awaiting hospital confirmation")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.74))
+            }
+            .padding(22)
+        }
+    }
+}
+
+private struct AdminSection<Content: View>: View {
+    let title: String
+    let actionTitle: String?
+    @ViewBuilder let content: Content
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundColor(.white)
+                Text(title)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(.primary)
                 Spacer()
-                if showIndicator {
-                    Circle()
-                        .fill(Color.white.opacity(0.6))
-                        .frame(width: 8, height: 8)
+                if let actionTitle {
+                    Button(actionTitle) { }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.red)
                 }
             }
-            
-            Spacer(minLength: 10)
-            
-            Text(value)
-                .font(.system(size: 40, weight: .bold))
-                .foregroundColor(.white)
-            
-            Text(title)
-                .font(.footnote)
-                .fontWeight(.semibold)
-                .foregroundColor(.white.opacity(0.9))
-                .lineLimit(2)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 160)
-        .background(backgroundColor)
-        .cornerRadius(20)
-    }
-}
 
-// MARK: - Live Metrics
-struct LiveMetricsView: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Live Metrics")
-                .font(.title3)
-                .fontWeight(.bold)
-                .foregroundColor(.white)
-            
-            VStack(spacing: 0) {
-                // Metric Row 1
-                HStack {
-                    Image(systemName: "clock.fill")
-                        .foregroundColor(.indigo)
-                        .frame(width: 40, height: 40)
-                        .background(Color.indigo.opacity(0.2))
-                        .cornerRadius(10)
-                    
-                    Text("Avg Response\nTime")
-                        .font(.callout)
-                        .foregroundColor(.white)
-                        .padding(.leading, 8)
-                    
-                    Spacer()
-                    
-                    Text("8.2\nmin")
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundColor(.white)
-                }
-                .padding()
-                
-                Divider()
-                    .background(Color.gray.opacity(0.3))
-                    .padding(.horizontal)
-                
-                // Metric Row 2
-                HStack {
-                    Image(systemName: "person.2.fill")
-                        .foregroundColor(.blue)
-                        .frame(width: 40, height: 40)
-                        .background(Color.blue.opacity(0.2))
-                        .cornerRadius(10)
-                    
-                    Text("Drivers Online")
-                        .font(.callout)
-                        .foregroundColor(.white)
-                        .padding(.leading, 8)
-                    
-                    Spacer()
-                    
-                    Text("86 / 120")
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-                }
-                .padding()
-            }
-            .background(Color(red: 0.1, green: 0.1, blue: 0.12))
-            .cornerRadius(20)
+            content
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
         }
     }
 }
 
-// MARK: - Ambulance Configuration (NEW)
-struct AmbulanceConfigView: View {
-    // State variables to hold the toggle and text field values
-    @State private var hasOxygen = true
-    @State private var hasDefibrillator = false
-    @State private var hasVentilator = false
-    @State private var additionalSpecs = ""
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Vehicle Configuration")
-                .font(.title3)
-                .fontWeight(.bold)
-                .foregroundColor(.white)
-            
-            VStack(spacing: 16) {
-                Toggle(isOn: $hasOxygen) {
-                    HStack {
-                        Image(systemName: "wind")
-                            .foregroundColor(.cyan)
-                            .frame(width: 30)
-                        Text("Oxygen Cylinder")
-                            .foregroundColor(.white)
-                    }
-                }
-                .tint(.green)
-                
-                Divider().background(Color.gray.opacity(0.3))
-                
-                Toggle(isOn: $hasDefibrillator) {
-                    HStack {
-                        Image(systemName: "bolt.heart.fill")
-                            .foregroundColor(.red)
-                            .frame(width: 30)
-                        Text("Defibrillator (AED)")
-                            .foregroundColor(.white)
-                    }
-                }
-                .tint(.green)
-                
-                Divider().background(Color.gray.opacity(0.3))
-                
-                Toggle(isOn: $hasVentilator) {
-                    HStack {
-                        Image(systemName: "lungs.fill")
-                            .foregroundColor(.blue)
-                            .frame(width: 30)
-                        Text("Ventilator")
-                            .foregroundColor(.white)
-                    }
-                }
-                .tint(.green)
-                
-                Divider().background(Color.gray.opacity(0.3))
-                
-                // Manual entry for other specs
-                HStack {
-                    Image(systemName: "list.clipboard")
-                        .foregroundColor(.gray)
-                        .frame(width: 30)
-                    TextField("Other specs (e.g., ALS, BLS)", text: $additionalSpecs)
-                        .foregroundColor(.white)
-                        .accentColor(.indigo)
-                }
-                .padding(.vertical, 4)
-                
-            }
-            .padding()
-            .background(Color(red: 0.1, green: 0.1, blue: 0.12))
-            .cornerRadius(20)
-        }
-    }
-}
+private struct AdminProgressRow: View {
+    let title: String
+    let value: String
+    let progress: Double
+    let color: Color
 
-// MARK: - Critical Incidents
-struct CriticalIncidentsView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Critical Incidents")
-                    .font(.title3)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button(action: {}) {
-                    Text("View All >")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.indigo)
+                Text(value)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(.secondary)
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(.systemGray5))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: proxy.size.width * progress)
                 }
             }
-            
-            HStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.title2)
-                    .foregroundColor(.red)
-                    .frame(width: 50, height: 50)
-                    .background(Color.red.opacity(0.2))
-                    .clipShape(Circle())
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("ETA severely delayed")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                    
-                    Text("Amb-402 stuck in traffic\n(MG Road)")
-                        .font(.subheadline)
-                        .foregroundColor(.gray)
-                        .lineLimit(2)
-                }
-                Spacer()
-            }
-            .padding()
-            .background(Color(red: 0.1, green: 0.1, blue: 0.12))
-            .cornerRadius(20)
+            .frame(height: 8)
         }
-        .padding(.bottom, 30) // Extra padding for tab bar
     }
 }
-//
-//#Preview {
-//    ContentView()
-//}
+
+private struct AdminIncidentRow: View {
+    let severity: String
+    let title: String
+    let detail: String
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(color)
+                .frame(width: 42, height: 42)
+                .background(color.opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(severity)
+                        .font(.system(size: 11, weight: .black))
+                        .foregroundColor(color)
+                    Text(title)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.primary)
+                }
+                Text(detail)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct AdminConfigurationCard: View {
+    @State private var oxygen = true
+    @State private var defibrillator = true
+    @State private var ventilator = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            AdminToggleRow(icon: "wind", title: "Oxygen Cylinder", isOn: $oxygen, color: .cyan)
+            AdminToggleRow(icon: "bolt.heart.fill", title: "Defibrillator", isOn: $defibrillator, color: .red)
+            AdminToggleRow(icon: "lungs.fill", title: "Ventilator", isOn: $ventilator, color: .blue)
+        }
+    }
+}
+
+private struct AdminToggleRow: View {
+    let icon: String
+    let title: String
+    @Binding var isOn: Bool
+    let color: Color
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundColor(color)
+                    .frame(width: 30, height: 30)
+                    .background(color.opacity(0.12))
+                    .clipShape(Circle())
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+            }
+        }
+        .tint(.red)
+    }
+}
+
+private struct AdminStatusPill: View {
+    let icon: String
+    let title: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 8, weight: .bold))
+                .foregroundColor(color)
+            Text(title)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(.primary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(Capsule())
+    }
+}
+
+private struct AdminPlaceholderView: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: icon)
+                .font(.system(size: 42, weight: .bold))
+                .foregroundColor(.red)
+                .frame(width: 86, height: 86)
+                .background(Color.red.opacity(0.1))
+                .clipShape(Circle())
+
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 30, weight: .bold))
+                Text(subtitle)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 34)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+}
+
+#Preview {
+    adminHomeScreen()
+}
+
