@@ -207,8 +207,13 @@ struct RideBookingView: View {
             overlayControls
 
             if let activeBooking {
-                bookingStatusOverlay(for: activeBooking)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                if activeBooking.status == "accepted" {
+                    acceptedRideOverlay(for: activeBooking)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    bookingStatusOverlay(for: activeBooking)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
         }
         .onAppear {
@@ -256,11 +261,15 @@ struct RideBookingView: View {
                         },
                         onBookingCreated: { bookingId in
                             startBookingStatusListener(bookingId: bookingId)
-                            withAnimation(.spring()) {
+                            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) {
                                 currentStep = .location
                                 sheetDetent = .height(300)
+                                isSheetPresented = false
+                                isChoosingOnMap = false
                             }
-                            clearDropOff()
+                            dropOffQuery = ""
+                            completions = []
+                            searchService.clear()
                         }
                     )
                 }
@@ -291,12 +300,17 @@ struct RideBookingView: View {
 
             if let selectedDropOff, !isChoosingOnMap {
                 Marker(selectedDropOff.title, coordinate: selectedDropOff.coordinate)
+                    .tint(activeBooking?.status == "accepted" ? .black : .red)
+            }
+
+            if let activeBooking, activeBooking.status == "accepted", let ambulanceCoordinate = ambulanceCoordinate(for: activeBooking) {
+                Marker("Ambulance", systemImage: "cross.case.fill", coordinate: ambulanceCoordinate)
                     .tint(.red)
             }
 
             if let route, !isChoosingOnMap {
                 MapPolyline(route)
-                    .stroke(.blue, lineWidth: 5)
+                    .stroke(activeBooking?.status == "accepted" ? .red : .blue, lineWidth: activeBooking?.status == "accepted" ? 6 : 5)
             }
         }
         .onMapCameraChange(frequency: .continuous) { _ in
@@ -356,6 +370,107 @@ struct RideBookingView: View {
         .animation(.spring(response: 0.55, dampingFraction: 0.85), value: hasAppeared)
     }
 
+    private func ambulanceCoordinate(for booking: BookingRequest) -> CLLocationCoordinate2D? {
+        if let latitude = booking.driverLatitude,
+           let longitude = booking.driverLongitude {
+            return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        }
+
+        guard let route else { return selectedDropOff?.coordinate }
+        let pointCount = route.polyline.pointCount
+        guard pointCount > 0 else { return selectedDropOff?.coordinate }
+        let index = min(max(pointCount / 8, 0), pointCount - 1)
+        return route.polyline.points()[index].coordinate
+    }
+
+    private func hasLiveDriverLocation(_ booking: BookingRequest) -> Bool {
+        booking.driverLatitude != nil && booking.driverLongitude != nil
+    }
+
+    private func acceptedRideOverlay(for booking: BookingRequest) -> some View {
+        VStack(spacing: 0) {
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 18) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.28))
+                    .frame(width: 52, height: 5)
+                    .frame(maxWidth: .infinity)
+
+                HStack(alignment: .center, spacing: 14) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.red.opacity(0.12))
+                            .frame(width: 58, height: 58)
+                        Image(systemName: "cross.case.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundColor(.red)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your ambulance is coming")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(.primary)
+                        Text(hasLiveDriverLocation(booking) ? "Live location active • arriving in \(etaText(for: booking))" : "Waiting for driver GPS • arriving in \(etaText(for: booking))")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    Text(booking.ambulanceTier)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.red)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .background(Color.red.opacity(0.1))
+                        .clipShape(Capsule())
+                }
+
+                HStack(spacing: 10) {
+                    TrackingMetric(title: "ETA", value: etaText(for: booking), icon: "clock.fill")
+                    TrackingMetric(title: "Distance", value: distanceText(for: booking), icon: "road.lanes")
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    TrackingRouteRow(color: .blue, title: "Pickup", value: booking.pickupTitle)
+                    TrackingRouteRow(color: .red, title: "Drop-off", value: booking.dropOffTitle)
+                }
+
+                HStack(spacing: 12) {
+                    Button(action: {}) {
+                        Label("Call Driver", systemImage: "phone.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(Color.black)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: focusTrackingRoute) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(.blue)
+                            .frame(width: 54, height: 54)
+                            .background(Color.blue.opacity(0.12))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 24)
+            .background(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 18, y: -4)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
+        }
+    }
+
     private func bookingStatusOverlay(for booking: BookingRequest) -> some View {
         VStack {
             HStack(spacing: 12) {
@@ -387,6 +502,30 @@ struct RideBookingView: View {
             Spacer()
         }
         .allowsHitTesting(false)
+    }
+
+    private func etaText(for booking: BookingRequest) -> String {
+        guard let seconds = booking.expectedTravelTimeSeconds else { return "8 min" }
+        let minutes = max(2, Int((seconds / 60).rounded()))
+        return "\(minutes) min"
+    }
+
+    private func distanceText(for booking: BookingRequest) -> String {
+        guard let meters = booking.routeDistanceMeters else { return "Nearby" }
+        return String(format: "%.1f km", meters / 1000)
+    }
+
+    private func focusTrackingRoute() {
+        guard let route else {
+            withAnimation(.easeInOut(duration: 0.45)) {
+                cameraPosition = .userLocation(fallback: .automatic)
+            }
+            return
+        }
+
+        withAnimation(.easeInOut(duration: 0.55)) {
+            cameraPosition = .region(MKCoordinateRegion(route.polyline.boundingMapRect))
+        }
     }
 
     private func floatingButton(systemName: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -515,6 +654,21 @@ struct RideBookingView: View {
                 DispatchQueue.main.async {
                     withAnimation(.snappy) {
                         activeBooking = booking
+                        if booking.status == "accepted" {
+                            isSheetPresented = false
+                            if selectedDropOff == nil {
+                                selectedDropOff = DropOffLocation(
+                                    title: booking.dropOffTitle,
+                                    coordinate: CLLocationCoordinate2D(
+                                        latitude: booking.dropOffLatitude,
+                                        longitude: booking.dropOffLongitude
+                                    )
+                                )
+                                fetchRoute()
+                            } else {
+                                focusTrackingRoute()
+                            }
+                        }
                     }
                 }
             }
@@ -554,6 +708,65 @@ struct RideBookingView: View {
 
 // MARK: - Subviews
 
+private struct TrackingMetric: View {
+    let title: String
+    let value: String
+    let icon: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(.red)
+                .frame(width: 34, height: 34)
+                .background(Color.red.opacity(0.1))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.secondary)
+                Text(value)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.primary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemBackground).opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct TrackingRouteRow: View {
+    let color: Color
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(color)
+                .frame(width: 11, height: 11)
+                .background(Circle().fill(color.opacity(0.14)).frame(width: 24, height: 24))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.secondary)
+                Text(value)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+        }
+    }
+}
+
 struct CenterDropOffPin: View {
     var body: some View {
         VStack(spacing: 0) {
@@ -584,12 +797,8 @@ struct BottomSheetContentView: View {
     let onProceedToAmbulance: () -> Void // NEW Action
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Where to?")
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+        VStack(alignment: .leading, spacing: 18) {
+            destinationHeader
 
             inputFields
 
@@ -617,6 +826,30 @@ struct BottomSheetContentView: View {
             .animation(.snappy, value: selectedDropOffTitle)
         }
         .animation(.snappy, value: completions.count)
+    }
+
+    private var destinationHeader: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.red)
+                .frame(width: 42, height: 42)
+                .background(Color.red.opacity(0.1))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Set destination")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.primary)
+                Text("Choose hospital or address")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
     }
 
     private var inputFields: some View {

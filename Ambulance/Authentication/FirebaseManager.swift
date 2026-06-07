@@ -25,6 +25,11 @@ struct BookingRequest: Codable, Identifiable {
     let expectedTravelTimeSeconds: Double?
     let status: String
     let createdAt: Date
+    var driverId: String? = nil
+    var acceptedAt: Date? = nil
+    var driverLatitude: Double? = nil
+    var driverLongitude: Double? = nil
+    var driverLocationUpdatedAt: Date? = nil
 }
 
 enum BookingError: LocalizedError {

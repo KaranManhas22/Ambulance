@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 import FirebaseAuth
 import FirebaseFirestore
 
@@ -9,6 +10,8 @@ struct DriverHomeScreen: View {
     @State private var hiddenBookingIDs: Set<String> = []
     @State private var bookingListener: ListenerRegistration?
     @State private var acceptingBookingID: String?
+    @State private var activeBookingID: String?
+    @State private var locationService = DriverLiveLocationService()
     @State private var driverAlert: DriverAlert?
 
     var body: some View {
@@ -47,6 +50,7 @@ struct DriverHomeScreen: View {
         }
         .onDisappear {
             stopPendingBookingListener()
+            stopDriverLocationUpdates()
         }
         .alert("Log Out", isPresented: $showingLogoutAlert) {
             Button("Cancel", role: .cancel) { }
@@ -121,10 +125,12 @@ struct DriverHomeScreen: View {
 
                 Spacer()
 
-                Circle()
-                    .fill(isOnline ? Color.green : Color.white.opacity(0.25))
-                    .frame(width: 14, height: 14)
-                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 2))
+                Image(systemName: isOnline ? "checkmark.circle.fill" : "cross.case.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(isOnline ? .green : .white.opacity(0.9))
+                    .frame(width: 48, height: 48)
+                    .background(Color.white.opacity(0.14))
+                    .clipShape(Circle())
             }
 
             if isOnline {
@@ -141,7 +147,7 @@ struct DriverHomeScreen: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "power")
+                    Image(systemName: isOnline ? "xmark.circle.fill" : "cross.case.fill")
                     Text(isOnline ? "Go Offline" : "Go Online")
                 }
                 .font(.system(size: 17, weight: .bold))
@@ -288,6 +294,26 @@ struct DriverHomeScreen: View {
         }
     }
 
+    private func startDriverLocationUpdates(for bookingId: String) {
+        locationService.onLocationUpdate = { location in
+            Firestore.firestore()
+                .collection("bookings")
+                .document(bookingId)
+                .updateData([
+                    "driverLatitude": location.coordinate.latitude,
+                    "driverLongitude": location.coordinate.longitude,
+                    "driverLocationUpdatedAt": Timestamp(date: Date())
+                ])
+        }
+        locationService.start()
+    }
+
+    private func stopDriverLocationUpdates() {
+        locationService.stop()
+        locationService.onLocationUpdate = nil
+        activeBookingID = nil
+    }
+
     private func acceptBooking(_ booking: BookingRequest) {
         guard let bookingId = booking.id else { return }
         guard let driverId = Auth.auth().currentUser?.uid else {
@@ -313,13 +339,54 @@ struct DriverHomeScreen: View {
 
                 withAnimation(.snappy) {
                     pendingBookings.removeAll { $0.id == bookingId }
+                    activeBookingID = bookingId
                 }
+                startDriverLocationUpdates(for: bookingId)
 
                 driverAlert = DriverAlert(
                     title: "Request accepted",
                     message: "You accepted the ride to \(booking.dropOffTitle)."
                 )
             }
+    }
+}
+
+private final class DriverLiveLocationService: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    var onLocationUpdate: ((CLLocation) -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 8
+    }
+
+    func start() {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse:
+            manager.startUpdatingLocation()
+        case .denied, .restricted:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    func stop() {
+        manager.stopUpdatingLocation()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else { return }
+        manager.startUpdatingLocation()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        onLocationUpdate?(location)
     }
 }
 
