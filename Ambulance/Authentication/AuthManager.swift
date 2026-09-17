@@ -1,329 +1,88 @@
 import Foundation
-import FirebaseAuth
-import FirebaseFirestore
-import SwiftUI
-import Combine // <-- ADD THIS
+import Combine
 
-// Ensure this block ONLY exists once in your entire project!
-enum loginRole {
+enum LoginRole: String, Codable {
     case driver
-    case user
+    case patient = "user" // Maps backend 'user' role to iOS 'patient' role
     case loading
     case none
 }
 
-class AuthManager: ObservableObject {
+struct AuthResponse: Codable {
+    let _id: String
+    let fullName: String
+    let email: String
+    let role: String
+    let token: String
+}
+
+@MainActor
+final class AuthManager: ObservableObject {
     static let shared = AuthManager()
+
+    @Published private(set) var currentRole: LoginRole = .loading
+    @Published private(set) var isAuthenticated = false
+    @Published private(set) var authErrorMessage: String?
+
+    private init() {
+        checkExistingSession()
+    }
+
+    private func checkExistingSession() {
+        if let token = NetworkManager.shared.authToken, 
+           let roleStr = UserDefaults.standard.string(forKey: "userRole"),
+           let role = LoginRole(rawValue: roleStr) {
+            self.isAuthenticated = true
+            self.currentRole = role
+        } else {
+            self.isAuthenticated = false
+            self.currentRole = .none
+        }
+    }
+
+    func saveSession(authData: AuthResponse) {
+        NetworkManager.shared.authToken = authData.token
+        UserDefaults.standard.set(authData.role, forKey: "userRole")
+        UserDefaults.standard.set(authData._id, forKey: "userId")
+        
+        self.isAuthenticated = true
+        self.currentRole = LoginRole(rawValue: authData.role) ?? .patient
+        self.authErrorMessage = nil
+    }
+
+    func signOut() {
+        NetworkManager.shared.authToken = nil
+        UserDefaults.standard.removeObject(forKey: "userRole")
+        UserDefaults.standard.removeObject(forKey: "userId")
+        
+        currentRole = .none
+        isAuthenticated = false
+        authErrorMessage = nil
+    }
     
-    @Published var currentRole: loginRole = .loading
-    @Published var isAuthenticated = false
-    
-    private let auth = Auth.auth()
-    private let db = Firestore.firestore()
-    private var authStateHandle: AuthStateDidChangeListenerHandle?
-    
-    init() {
-        // Listen for Firebase Auth state changes\
-        
-        \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-        \
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-        \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
-        authStateHandle = auth.addStateDidChangeListener { [weak self] _, user in
-            guard let self = self else { return }
-            if let user = user {
-                self.isAuthenticated = true
-                self.currentRole = .loading
-                Task { await self.fetchUserRole(uid: user.uid) }
-            } else {
-                self.isAuthenticated = false
-                self.currentRole = .none
-            }
+    func registerPatient(profile: UserProfile, password: String) async throws {
+        var dict = try JSONEncoder().encode(profile)
+        var dictMap = try JSONSerialization.jsonObject(with: dict) as? [String: Any] ?? [:]
+        dictMap["password"] = password
+        
+        let bodyData = try JSONSerialization.data(withJSONObject: dictMap)
+        let response: AuthResponse = try await NetworkManager.shared.request(path: "/auth/register/patient", method: "POST", body: bodyData)
+        
+        await MainActor.run {
+            self.saveSession(authData: response)
         }
     }
     
-    // Check Firestore to see if the UID belongs to a Driver or a User
-    func fetchUserRole(uid: String) async {
-            do {
-                print("🔍 Searching for profile with UID: \(uid)")
-                
-                // Check Driver
-                let driverDoc = try await db.collection("driverRegistration").document(uid).getDocument()
-                if driverDoc.exists {
-                    print("✅ Driver profile found! Redirecting to Driver Home...")
-                    await MainActor.run { self.currentRole = .driver }
-                    return
-                }
-                
-                // Check Patient. New registrations are stored in patientRegistration.
-                let patientDoc = try await db.collection("patientRegistration").document(uid).getDocument()
-                if patientDoc.exists {
-                    print("✅ Patient profile found! Redirecting to Map...")
-                    await MainActor.run { self.currentRole = .user }
-                    return
-                }
-
-                // Backward compatibility for older patient documents.
-                let userDoc = try await db.collection("users").document(uid).getDocument()
-                if userDoc.exists {
-                    print("✅ Patient profile found! Redirecting to Map...")
-                    await MainActor.run { self.currentRole = .user }
-                    return
-                }
-                
-                print("❌ No profile found for this UID in any role collection.")
-                await MainActor.run { self.currentRole = .none }
-                
-            } catch {
-                print("🚨 Firestore Error: \(error.localizedDescription)")
-                await MainActor.run { self.currentRole = .none }
-            }
-        }
-    
-    func signOut() {
-        do {
-            try auth.signOut()
-            self.currentRole = .none
-            self.isAuthenticated = false
-        } catch {
-            print("Error signing out: \(error.localizedDescription)")
+    func registerDriver(profile: DriverProfile, password: String) async throws {
+        var dict = try JSONEncoder().encode(profile)
+        var dictMap = try JSONSerialization.jsonObject(with: dict) as? [String: Any] ?? [:]
+        dictMap["password"] = password
+        
+        let bodyData = try JSONSerialization.data(withJSONObject: dictMap)
+        let response: AuthResponse = try await NetworkManager.shared.request(path: "/auth/register/driver", method: "POST", body: bodyData)
+        
+        await MainActor.run {
+            self.saveSession(authData: response)
         }
     }
 }

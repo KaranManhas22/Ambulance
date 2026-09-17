@@ -1,6 +1,6 @@
 import SwiftUI
 import Foundation
-import FirebaseFirestore
+
 
 // MARK: - Data Models
 enum AmbulanceCategory: String, CaseIterable, Codable {
@@ -35,7 +35,7 @@ struct EquipmentOption: Identifiable, Hashable {
 }
 
 struct DriverRegistration: Codable, Identifiable {
-    @DocumentID var id: String?
+    var id: String?
     var fullName: String
     var phoneNumber: String
     var licenseNumber: String
@@ -80,13 +80,37 @@ struct DriverRegistrationView: View {
             }
     }
 
+    private var trimmedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedFullName: String {
+        fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedPhoneNumber: String {
+        phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedLicenseNumber: String {
+        licenseNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    private var trimmedVehicleRegistration: String {
+        vehicleRegistration.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    private var isEmailValid: Bool {
+        trimmedEmail.contains("@") && trimmedEmail.contains(".")
+    }
+
     private var isFormValid: Bool {
-        !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        isEmailValid &&
         password.count >= 6 &&
-        !fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !licenseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !vehicleRegistration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmedFullName.isEmpty &&
+        !trimmedPhoneNumber.isEmpty &&
+        !trimmedLicenseNumber.isEmpty &&
+        !trimmedVehicleRegistration.isEmpty
     }
 
     var body: some View {
@@ -104,12 +128,57 @@ struct DriverRegistrationView: View {
                     DriverInputRow(icon: "phone.fill", title: "Phone Number", text: $phoneNumber, keyboard: .phonePad)
                     DriverInputRow(icon: "lanyardcard.fill", title: "Driving License Number", text: $licenseNumber, capitalization: .characters)
 
-                    Stepper(value: $experienceYears, in: 0...50) {
-                        Label("Experience: \(experienceYears) year\(experienceYears == 1 ? "" : "s")", systemImage: "star.fill")
-                            .font(.system(size: 16, weight: .semibold))
+                    HStack {
+                        Label("Experience", systemImage: "star.fill")
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundColor(.primary)
+                        
+                        Spacer()
+                        
+                        HStack(spacing: 14) {
+                            Button(action: {
+                                if experienceYears > 0 {
+                                    withAnimation(.snappy(duration: 0.15)) {
+                                        experienceYears -= 1
+                                    }
+                                }
+                            }) {
+                                Image(systemName: "minus")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(experienceYears > 0 ? Color.red : Color.appSystemGray4)
+                                    .clipShape(Circle())
+                            }
+                            .disabled(experienceYears == 0)
+                            .buttonStyle(ScaleButtonStyle())
+                            
+                            Text("\(experienceYears) yr\(experienceYears == 1 ? "" : "s")")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(.primary)
+                                .frame(minWidth: 54)
+                                .multilineTextAlignment(.center)
+                            
+                            Button(action: {
+                                if experienceYears < 50 {
+                                    withAnimation(.snappy(duration: 0.15)) {
+                                        experienceYears += 1
+                                    }
+                                }
+                            }) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(Color.red)
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(ScaleButtonStyle())
+                        }
+                        .padding(4)
+                        .background(Color.appSystemGray6)
+                        .clipShape(Capsule())
                     }
-                    .tint(.red)
                     .padding(.vertical, 6)
                 }
 
@@ -165,7 +234,7 @@ struct DriverRegistrationView: View {
             .padding(.horizontal, 20)
             .padding(.top, 18)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Color.appSystemGroupedBackground.ignoresSafeArea())
         .navigationTitle("Driver Registration")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -194,28 +263,29 @@ struct DriverRegistrationView: View {
     }
 
     private func submitToFirebase() {
+        guard isFormValid, !isSubmitting else { return }
+
         isSubmitting = true
 
         let newDriver = DriverProfile(
-            email: email,
-            fullName: fullName,
-            phoneNumber: phoneNumber,
-            licenseNumber: licenseNumber,
+            email: trimmedEmail,
+            fullName: trimmedFullName,
+            phoneNumber: trimmedPhoneNumber,
+            licenseNumber: trimmedLicenseNumber,
             experienceYears: experienceYears,
-            vehicleRegistration: vehicleRegistration,
+            vehicleRegistration: trimmedVehicleRegistration,
             category: selectedCategory.rawValue,
-            equipment: Array(selectedEquipment),
+            equipment: selectedEquipment.sorted(),
             createdAt: Date()
         )
 
         Task {
             do {
-                try await FirebaseManager.shared.registerDriver(profile: newDriver, password: password)
+                try await AuthManager.shared.registerDriver(profile: newDriver, password: password)
                 await MainActor.run {
                     isSubmitting = false
                     alertMessage = "Driver registered and credentials secured!"
                     showAlert = true
-                    resetFormFields()
                 }
             } catch {
                 await MainActor.run {
@@ -227,17 +297,6 @@ struct DriverRegistrationView: View {
         }
     }
 
-    private func resetFormFields() {
-        email = ""
-        password = ""
-        fullName = ""
-        phoneNumber = ""
-        licenseNumber = ""
-        experienceYears = 0
-        vehicleRegistration = ""
-        selectedCategory = .bls
-        selectedEquipment.removeAll()
-    }
 }
 
 private struct DriverRegistrationHeader: View {
@@ -285,7 +344,7 @@ private struct DriverFormSection<Content: View>: View {
                 content
             }
             .padding(16)
-            .background(Color(.secondarySystemGroupedBackground))
+            .background(Color.appSecondarySystemGroupedBackground)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 12, y: 5)
         }
@@ -296,8 +355,8 @@ private struct DriverInputRow: View {
     let icon: String
     let title: String
     @Binding var text: String
-    var keyboard: UIKeyboardType = .default
-    var capitalization: TextInputAutocapitalization = .sentences
+    var keyboard: AppKeyboardType = .default
+    var capitalization: AppTextInputAutocapitalization = .sentences
 
     var body: some View {
         HStack(spacing: 12) {
@@ -310,13 +369,13 @@ private struct DriverInputRow: View {
 
             TextField(title, text: $text)
                 .font(.system(size: 16, weight: .semibold))
-                .keyboardType(keyboard)
-                .textInputAutocapitalization(capitalization)
+                .appKeyboardType(keyboard)
+                .appTextInputAutocapitalization(capitalization)
                 .autocorrectionDisabled()
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
-        .background(Color(.systemGray6))
+        .background(Color.appSystemGray6)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
@@ -337,12 +396,12 @@ private struct DriverSecureInputRow: View {
 
             SecureField(title, text: $text)
                 .font(.system(size: 16, weight: .semibold))
-                .textInputAutocapitalization(.never)
+                .appTextInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
-        .background(Color(.systemGray6))
+        .background(Color.appSystemGray6)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
@@ -363,7 +422,7 @@ private struct DriverCategoryChip: View {
             .foregroundColor(isSelected ? .white : .primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(isSelected ? Color.red : Color(.systemGray6))
+            .background(isSelected ? Color.red : Color.appSystemGray6)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -389,7 +448,7 @@ private struct DriverEquipmentChip: View {
             .foregroundColor(.primary)
             .padding(.vertical, 10)
             .padding(.horizontal, 12)
-            .background(isSelected ? Color.green.opacity(0.12) : Color(.systemGray6))
+            .background(isSelected ? Color.green.opacity(0.12) : Color.appSystemGray6)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -419,7 +478,7 @@ private struct DriverSubmitBar: View {
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 58)
-            .background(isEnabled ? Color.black : Color(.systemGray4))
+            .background(isEnabled ? Color.black : Color.appSystemGray4)
             .clipShape(Capsule())
             .padding(.horizontal, 20)
             .padding(.top, 12)

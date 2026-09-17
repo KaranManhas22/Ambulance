@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct adminHomeScreen: View {
+struct AdminHomeScreen: View {
     var body: some View {
         TabView {
             AdminDashboardView()
@@ -98,7 +98,7 @@ private struct AdminDashboardView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .background(Color.appSystemGroupedBackground.ignoresSafeArea())
             .navigationBarHidden(true)
         }
     }
@@ -124,7 +124,7 @@ private struct AdminHeaderView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.red)
                         .frame(width: 48, height: 48)
-                        .background(Color(.secondarySystemGroupedBackground))
+                        .background(Color.appSecondarySystemGroupedBackground)
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -178,7 +178,7 @@ private struct AdminStatCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 164)
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(Color.appSecondarySystemGroupedBackground)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
     }
@@ -249,7 +249,7 @@ private struct AdminSection<Content: View>: View {
 
             content
                 .padding(16)
-                .background(Color(.secondarySystemGroupedBackground))
+                .background(Color.appSecondarySystemGroupedBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
         }
@@ -276,7 +276,7 @@ private struct AdminProgressRow: View {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color(.systemGray5))
+                        .fill(Color.appSystemGray5)
                     Capsule()
                         .fill(color)
                         .frame(width: proxy.size.width * progress)
@@ -376,7 +376,7 @@ private struct AdminStatusPill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(Color.appSecondarySystemGroupedBackground)
         .clipShape(Capsule())
     }
 }
@@ -406,11 +406,11 @@ private struct AdminPlaceholderView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Color.appSystemGroupedBackground.ignoresSafeArea())
     }
 }
 
 #Preview {
-    adminHomeScreen()
+    AdminHomeScreen()
 }
 

@@ -6,10 +6,10 @@
 //
 
 import Foundation
-import FirebaseFirestore
+import Foundation
 
 struct DriverProfile: Codable, Identifiable {
-    @DocumentID var id: String? // Firestore will automatically generate this ID
+    var id: String?
     var email: String
     var fullName: String
     var phoneNumber: String

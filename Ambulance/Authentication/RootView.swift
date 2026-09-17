@@ -9,18 +9,18 @@ struct RootView: View {
                 switch authManager.currentRole {
                 case .driver:
                     DriverHomeScreen()
-                case .user:
+                case .patient:
                     RideBookingView()
                 case .loading:
                     ProgressView("Loading your profile...")
                 case .none:
-                    // Failsafe if role isn't found
-                    NavigationStack { LoginScreen() }
+                    NavigationStack {
+                        LoginScreen(initialErrorMessage: authManager.authErrorMessage)
+                    }
                 }
             } else {
-                // Not logged in? Go straight to Login!
                 NavigationStack {
-                    LoginScreen()
+                    LoginScreen(initialErrorMessage: authManager.authErrorMessage)
                 }
             }
         }

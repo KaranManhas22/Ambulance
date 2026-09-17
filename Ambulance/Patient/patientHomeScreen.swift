@@ -1,7 +1,6 @@
 import SwiftUI
 import MapKit
 import CoreLocation
-import FirebaseFirestore
 
 private let indianRupeeFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
@@ -187,11 +186,11 @@ struct RideBookingView: View {
     @State private var reverseGeocodeTask: Task<Void, Never>?
     @State private var locationService = LocationPermissionRequester()
     @State private var searchService = DropOffSearchService()
-    @State private var activeBooking: BookingRequest?
-    @State private var activeBookingListener: ListenerRegistration?
+    @StateObject private var socketService = SocketService.shared
     
     // NEW: Logout State
     @State private var showingLogoutAlert = false
+    @State private var showingProfile = false
 
     var body: some View {
         ZStack {
@@ -206,7 +205,7 @@ struct RideBookingView: View {
 
             overlayControls
 
-            if let activeBooking {
+            if let activeBooking = socketService.activeBooking {
                 if activeBooking.status == "accepted" {
                     acceptedRideOverlay(for: activeBooking)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -225,10 +224,10 @@ struct RideBookingView: View {
                     completions = results
                 }
             }
+            socketService.connect()
         }
         .onDisappear {
-            activeBookingListener?.remove()
-            activeBookingListener = nil
+            socketService.disconnect()
         }
         .sheet(isPresented: $isSheetPresented) {
             Group {
@@ -283,6 +282,9 @@ struct RideBookingView: View {
         // MARK: - Patient Logout Alert
         .navigationBarBackButtonHidden(true)
         .navigationBarHidden(true)
+        .fullScreenCover(isPresented: $showingProfile) {
+            PatientProfileView()
+        }
         .alert("Log Out", isPresented: $showingLogoutAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Log Out", role: .destructive) {
@@ -300,17 +302,17 @@ struct RideBookingView: View {
 
             if let selectedDropOff, !isChoosingOnMap {
                 Marker(selectedDropOff.title, coordinate: selectedDropOff.coordinate)
-                    .tint(activeBooking?.status == "accepted" ? .black : .red)
+                    .tint(socketService.activeBooking?.status == "accepted" ? .black : .red)
             }
 
-            if let activeBooking, activeBooking.status == "accepted", let ambulanceCoordinate = ambulanceCoordinate(for: activeBooking) {
+            if let activeBooking = socketService.activeBooking, activeBooking.status == "accepted", let ambulanceCoordinate = ambulanceCoordinate(for: activeBooking) {
                 Marker("Ambulance", systemImage: "cross.case.fill", coordinate: ambulanceCoordinate)
                     .tint(.red)
             }
 
             if let route, !isChoosingOnMap {
                 MapPolyline(route)
-                    .stroke(activeBooking?.status == "accepted" ? .red : .blue, lineWidth: activeBooking?.status == "accepted" ? 6 : 5)
+                    .stroke(socketService.activeBooking?.status == "accepted" ? .red : .blue, lineWidth: socketService.activeBooking?.status == "accepted" ? 6 : 5)
             }
         }
         .onMapCameraChange(frequency: .continuous) { _ in
@@ -335,7 +337,9 @@ struct RideBookingView: View {
 
             ZStack {
                 HStack {
-                    floatingButton(systemName: "person.crop.circle.fill", color: .blue) { }
+                    floatingButton(systemName: "person.crop.circle.fill", color: .blue) {
+                        showingProfile = true
+                    }
                         .accessibilityLabel("Patient profile")
 
                     Spacer()
@@ -531,14 +535,27 @@ struct RideBookingView: View {
     private func floatingButton(systemName: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundColor(color)
-                .frame(width: 50, height: 50)
-                .background(.regularMaterial)
-                .clipShape(Circle())
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+                .frame(width: 52, height: 52)
+                .background(
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                )
+                .overlay(
+                    Circle()
+                        .stroke(
+                            LinearGradient(
+                                colors: [.white.opacity(0.6), .white.opacity(0.15)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.5
+                        )
+                )
+                .shadow(color: Color.black.opacity(0.08), radius: 10, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ScaleButtonStyle())
     }
 
     // ... [Rest of the Map logic remains completely identical] ...
@@ -641,37 +658,10 @@ struct RideBookingView: View {
     }
 
     private func startBookingStatusListener(bookingId: String) {
-        activeBookingListener?.remove()
-        activeBookingListener = Firestore.firestore()
-            .collection("bookings")
-            .document(bookingId)
-            .addSnapshotListener { snapshot, error in
-                guard error == nil,
-                      let booking = try? snapshot?.data(as: BookingRequest.self) else {
-                    return
-                }
-
-                DispatchQueue.main.async {
-                    withAnimation(.snappy) {
-                        activeBooking = booking
-                        if booking.status == "accepted" {
-                            isSheetPresented = false
-                            if selectedDropOff == nil {
-                                selectedDropOff = DropOffLocation(
-                                    title: booking.dropOffTitle,
-                                    coordinate: CLLocationCoordinate2D(
-                                        latitude: booking.dropOffLatitude,
-                                        longitude: booking.dropOffLongitude
-                                    )
-                                )
-                                fetchRoute()
-                            } else {
-                                focusTrackingRoute()
-                            }
-                        }
-                    }
-                }
-            }
+        // SocketService automatically listens for updates based on joined room
+        // We just manually fetch and set it as active if needed, or the server will broadcast to us.
+        // Actually, creating a booking now returns the object in AmbulanceSelectionSheetView!
+        // We will just let the sheet view set it.
     }
 
     private func fetchRoute() {
@@ -735,7 +725,7 @@ private struct TrackingMetric: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemBackground).opacity(0.75))
+        .background(Color.appSecondarySystemBackground.opacity(0.75))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
@@ -804,6 +794,8 @@ struct BottomSheetContentView: View {
 
             if !completions.isEmpty {
                 completionList
+                    .frame(maxHeight: 220)
+                    .padding(.top, -6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
@@ -820,12 +812,15 @@ struct BottomSheetContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(selectedDropOffTitle == nil && !isChoosingOnMap)
+            .padding(.top, 4)
             .padding(.horizontal, 20)
-            .padding(.bottom, 16)
+            .padding(.bottom, 8)
             .animation(.snappy, value: isChoosingOnMap)
             .animation(.snappy, value: selectedDropOffTitle)
         }
+        .padding(.bottom, 8)
         .animation(.snappy, value: completions.count)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     private var destinationHeader: some View {
@@ -853,24 +848,79 @@ struct BottomSheetContentView: View {
     }
 
     private var inputFields: some View {
-        ZStack(alignment: .leading) {
-            Rectangle()
-                .fill(Color.secondary.opacity(0.3))
-                .frame(width: 2, height: 40)
-                .padding(.leading, 39)
-
-            VStack(spacing: 8) {
-                PickupField()
-
-                DropOffInputField(
-                    text: $dropOffQuery,
-                    selectedTitle: selectedDropOffTitle,
-                    onTextChanged: onQueryChanged,
-                    onClear: onClearDropOff
+        HStack(spacing: 0) {
+            // Left route pin connection visuals
+            VStack(spacing: 4) {
+                Circle()
+                    .fill(.blue)
+                    .frame(width: 10, height: 10)
+                    .background(Circle().fill(.blue.opacity(0.25)).frame(width: 20, height: 20))
+                
+                // Dotted route line
+                VStack(spacing: 4) {
+                    ForEach(0..<4) { _ in
+                        Circle()
+                            .fill(Color.secondary.opacity(0.4))
+                            .frame(width: 3, height: 3)
+                    }
+                }
+                .frame(height: 32)
+                
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.red)
+            }
+            .frame(width: 40)
+            
+            VStack(spacing: 12) {
+                // Pickup Info Card
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pickup")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.secondary)
+                        Text("Current Location")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.primary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .background(Color.appSystemGray6)
+                .cornerRadius(12)
+                
+                // Dropoff search field
+                HStack(spacing: 10) {
+                    TextField("Search hospital or address", text: $dropOffQuery)
+                        .font(.system(size: 15, weight: selectedDropOffTitle == nil ? .medium : .bold))
+                        .foregroundColor(.primary)
+                        .appTextInputAutocapitalization(.words)
+                        .disableAutocorrection(true)
+                        .onChange(of: dropOffQuery) { _, newValue in
+                            onQueryChanged(newValue)
+                        }
+                    
+                    if !dropOffQuery.isEmpty {
+                        Button(action: onClearDropOff) {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(Color.secondary.opacity(0.6))
+                                .font(.system(size: 18))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .background(Color.appSystemGray6)
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(selectedDropOffTitle != nil ? Color.red.opacity(0.4) : Color.clear, lineWidth: 1.5)
                 )
             }
-            .padding(.horizontal, 20)
         }
+        .padding(.horizontal, 20)
     }
 
     private var completionList: some View {
@@ -919,7 +969,7 @@ struct BottomSheetContentView: View {
     }
 
     private var primaryButtonColor: Color {
-        (selectedDropOffTitle == nil && !isChoosingOnMap) ? Color.gray.opacity(0.5) : .black
+        (selectedDropOffTitle == nil && !isChoosingOnMap) ? Color.gray.opacity(0.5) : .blue
     }
 
     private func primaryButtonAction() {
@@ -931,75 +981,7 @@ struct BottomSheetContentView: View {
     }
 }
 
-struct PickupField: View {
-    var body: some View {
-        HStack(spacing: 16) {
-            Circle()
-                .fill(.blue)
-                .frame(width: 12, height: 12)
-                .background(Circle().fill(.blue.opacity(0.2)).frame(width: 24, height: 24))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pickup")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
-                Text("Current Location")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 16)
-        .background(Color.secondary.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
-struct DropOffInputField: View {
-    @Binding var text: String
-    let selectedTitle: String?
-    let onTextChanged: (String) -> Void
-    let onClear: () -> Void
-
-    var body: some View {
-        HStack(spacing: 16) {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(.black)
-                .frame(width: 12, height: 12)
-                .background(Circle().fill(.black.opacity(0.1)).frame(width: 24, height: 24))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Drop-off")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
-                TextField("Search hospital or address", text: $text)
-                    .font(.system(size: 16, weight: selectedTitle == nil ? .regular : .semibold))
-                    .foregroundColor(.primary)
-                    .textInputAutocapitalization(.words)
-                    .disableAutocorrection(true)
-                    .onChange(of: text) { _, newValue in
-                        onTextChanged(newValue)
-                    }
-            }
-
-            if !text.isEmpty {
-                Button(action: onClear) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(Color.secondary.opacity(0.5))
-                        .font(.system(size: 18))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 16)
-        .background(Color.secondary.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
+// Removed redundant old inputs view models
 
 // MARK: - Ambulance Selection Sheet (Integrated)
 struct AmbulanceSelectionSheetView: View {
@@ -1048,6 +1030,8 @@ struct AmbulanceSelectionSheetView: View {
                     Image(systemName: "chevron.left")
                         .font(.title2)
                         .foregroundColor(.primary)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, 6)
                 }
                 Text("Select Ambulance")
                     .font(.title2)
@@ -1146,7 +1130,7 @@ struct AmbulanceSelectionSheetView: View {
                         }
                     }
                 }
-                .padding(.bottom, 100)
+                .padding(.bottom, 140)
             }
             
             // Bottom Booking Bar
@@ -1188,6 +1172,7 @@ struct AmbulanceSelectionSheetView: View {
             }
             .background(.regularMaterial)
             .animation(.snappy, value: totalFare)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .alert(item: $bookingAlert) { alert in
             Alert(
@@ -1216,7 +1201,7 @@ struct AmbulanceSelectionSheetView: View {
 
         Task {
             do {
-                let bookingId = try await FirebaseManager.shared.createBooking(
+                let booking = try await BookingManager.shared.createBooking(
                     pickupTitle: "Current Location",
                     dropOffTitle: dropOff.title,
                     dropOffLatitude: dropOff.coordinate.latitude,
@@ -1232,11 +1217,13 @@ struct AmbulanceSelectionSheetView: View {
 
                 await MainActor.run {
                     isBooking = false
+                    // Set the active booking so overlays can update immediately
+                    SocketService.shared.setActiveBooking(booking)
                     bookingAlert = BookingAlert(
                         title: "Booking requested",
                         message: "Your ambulance request has been sent to nearby drivers.",
                         isSuccess: true,
-                        bookingId: bookingId
+                        bookingId: booking.id ?? booking._id ?? ""
                     )
                 }
             } catch {
@@ -1258,42 +1245,81 @@ struct TierCardView: View {
     let tier: AmbulanceTier
     let isSelected: Bool
     
+    private var iconName: String {
+        switch tier {
+        case .bls: return "cross.case.fill"
+        case .als: return "heart.text.square.fill"
+        case .icu: return "waveform.path.ecg"
+        case .neonatal: return "figure.and.child.holdinghands"
+        }
+    }
+    
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(tier.rawValue)
-                    .font(.title3)
-                    .fontWeight(.bold)
-                    .foregroundColor(isSelected ? .white : .primary)
+                Image(systemName: iconName)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(isSelected ? .white : .red)
+                    .frame(width: 40, height: 40)
+                    .background(isSelected ? Color.white.opacity(0.2) : Color.red.opacity(0.08))
+                    .clipShape(Circle())
+                
                 Spacer()
+                
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                 }
             }
             
-            Text(tier.fullName)
-                .font(.caption)
-                .fontWeight(.semibold)
-                .foregroundColor(isSelected ? .white.opacity(0.9) : .secondary)
+            Spacer()
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tier.rawValue)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(isSelected ? .white : .primary)
+                
+                Text(tier.fullName)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(isSelected ? .white.opacity(0.85) : .secondary)
+            }
             
             Text(tier.description)
-                .font(.caption2)
-                .foregroundColor(isSelected ? .white.opacity(0.8) : .secondary)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(isSelected ? .white.opacity(0.7) : .secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             
             Spacer()
             
             Text("Base: \(formatINR(tier.basePrice))")
-                .font(.subheadline)
-                .fontWeight(.bold)
+                .font(.system(size: 15, weight: .bold))
                 .foregroundColor(isSelected ? .white : .primary)
         }
-        .padding()
-        .frame(width: 160, height: 160)
-        .background(isSelected ? Color.blue : Color.secondary.opacity(0.1))
-        .cornerRadius(16)
+        .padding(14)
+        .frame(width: 154, height: 164)
+        .background(
+            ZStack {
+                if isSelected {
+                    LinearGradient(
+                        colors: [Color.red.opacity(0.95), Color.red],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                } else {
+                    Color.appSecondarySystemGroupedBackground
+                }
+            }
+        )
+        .cornerRadius(20)
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(isSelected ? Color.clear : Color.black.opacity(0.06), lineWidth: 1.5)
+        )
+        .shadow(color: isSelected ? Color.red.opacity(0.18) : Color.black.opacity(0.04), radius: 12, y: 6)
+        .scaleEffect(isSelected ? 1.02 : 1.0)
+        .animation(.snappy(duration: 0.2), value: isSelected)
     }
 }
 
@@ -1322,7 +1348,7 @@ struct IncludedFacilityChip: View {
                         .foregroundColor(.green)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .padding(.horizontal, 12)
             .background(isIncluded ? Color.secondary.opacity(0.15) : Color.green.opacity(0.12))
             .clipShape(Capsule())
@@ -1359,12 +1385,12 @@ struct AddonRow: View {
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                 
-                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                Image(systemName: isSelected ? "checkmark.square" : "square")
                     .font(.title3)
                     .foregroundColor(isSelected ? .green : .gray)
             }
             .padding()
-            .background(isSelected ? Color.blue.opacity(0.1) : Color.secondary.opacity(0.1))
+            .background(isSelected ? Color.appSecondarySystemBackground : Color.appSystemGray6)
             .cornerRadius(12)
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
@@ -1378,3 +1404,4 @@ struct AddonRow: View {
 #Preview {
     RideBookingView()
 }
+

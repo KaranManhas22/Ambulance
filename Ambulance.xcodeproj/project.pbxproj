@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B307C24A305C46350098B56A /* SocketIO in Frameworks */ = {isa = PBXBuildFile; productRef = B307C249305C46350098B56A /* SocketIO */; };
 		B398BC3C2FC9FE95002F0293 /* FirebaseAI in Frameworks */ = {isa = PBXBuildFile; productRef = B398BC3B2FC9FE95002F0293 /* FirebaseAI */; };
 		B398BC3E2FC9FE95002F0293 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = B398BC3D2FC9FE95002F0293 /* FirebaseAILogic */; };
 		B398BC402FC9FE95002F0293 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = B398BC3F2FC9FE95002F0293 /* FirebaseAnalytics */; };
@@ -37,9 +38,22 @@
 		B3BD966D2FC97E5900D6DC73 /* Ambulance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ambulance.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		B307C24F305C4D750098B56A /* Exceptions for "Ambulance" folder in "Ambulance" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B3BD966C2FC97E5900D6DC73 /* Ambulance */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		B3BD966F2FC97E5900D6DC73 /* Ambulance */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B307C24F305C4D750098B56A /* Exceptions for "Ambulance" folder in "Ambulance" target */,
+			);
 			path = Ambulance;
 			sourceTree = "<group>";
 		};
@@ -58,6 +72,7 @@
 				B398BC582FC9FEAF002F0293 /* FirebaseFirestoreCombine-Community in Frameworks */,
 				B398BC3E2FC9FE95002F0293 /* FirebaseAILogic in Frameworks */,
 				B398BC642FC9FEAF002F0293 /* FirebaseMLModelDownloader in Frameworks */,
+				B307C24A305C46350098B56A /* SocketIO in Frameworks */,
 				B398BC442FC9FE95002F0293 /* FirebaseAnalyticsIdentitySupport in Frameworks */,
 				B398BC3C2FC9FE95002F0293 /* FirebaseAI in Frameworks */,
 				B398BC6A2FC9FEAF002F0293 /* FirebaseStorageCombine-Community in Frameworks */,
@@ -148,6 +163,7 @@
 				B398BC652FC9FEAF002F0293 /* FirebasePerformance */,
 				B398BC672FC9FEAF002F0293 /* FirebaseRemoteConfig */,
 				B398BC692FC9FEAF002F0293 /* FirebaseStorageCombine-Community */,
+				B307C249305C46350098B56A /* SocketIO */,
 			);
 			productName = Ambulance;
 			productReference = B3BD966D2FC97E5900D6DC73 /* Ambulance.app */;
@@ -179,6 +195,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B398BC392FC9FC99002F0293 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				B307C248305C46350098B56A /* XCRemoteSwiftPackageReference "socket" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B3BD966E2FC97E5900D6DC73 /* Products */;
@@ -340,6 +357,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Ambulance/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We use your location to find your pickup point.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -385,6 +403,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Ambulance/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We use your location to find your pickup point.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -441,6 +460,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		B307C248305C46350098B56A /* XCRemoteSwiftPackageReference "socket" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/socketio/socket.io-client-swift";
+			requirement = {
+				branch = master;
+				kind = branch;
+			};
+		};
 		B398BC392FC9FC99002F0293 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
@@ -452,6 +479,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		B307C249305C46350098B56A /* SocketIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B307C248305C46350098B56A /* XCRemoteSwiftPackageReference "socket" */;
+			productName = SocketIO;
+		};
 		B398BC3B2FC9FE95002F0293 /* FirebaseAI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B398BC392FC9FC99002F0293 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;

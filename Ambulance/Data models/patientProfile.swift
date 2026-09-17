@@ -6,10 +6,10 @@
 //
 
 import Foundation
-import FirebaseFirestore
+import Foundation
 
 struct UserProfile: Codable, Identifiable {
-    @DocumentID var id: String? // Firebase Auth UID
+    var id: String?
     var fullName: String
     var email: String
     var phoneNumber: String
