@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Foundation
 
 struct UserProfile: Codable, Identifiable {
     var id: String?
@@ -17,4 +16,9 @@ struct UserProfile: Codable, Identifiable {
     var bloodGroup: String
     var medicalNotes: String
     var createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id = "_id"
+        case fullName, email, phoneNumber, emergencyContact, bloodGroup, medicalNotes, createdAt
+    }
 }

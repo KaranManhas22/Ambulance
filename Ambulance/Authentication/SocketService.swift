@@ -13,33 +13,39 @@ class SocketService: ObservableObject {
     @Published var isConnected = false
     
     private init() {
-        let url = URL(string: "https://ambulance.deployhub.in")!
+        let url = AppConfiguration.serviceURL
         manager = SocketManager(socketURL: url, config: [.log(false), .compress])
         socket = manager.defaultSocket
         setupHandlers()
     }
     
     func connect() {
-        guard let role = UserDefaults.standard.string(forKey: "userRole"),
-              let userId = UserDefaults.standard.string(forKey: "userId") else { return }
-              
+        guard UserDefaults.standard.string(forKey: "userRole") != nil,
+              UserDefaults.standard.string(forKey: "userId") != nil else { return }
+        guard socket.status != .connected && socket.status != .connecting else { return }
         socket.connect()
-        
+    }
+
+    func disconnect() {
+        socket.disconnect()
+    }
+
+    private func setupHandlers() {
         socket.on(clientEvent: .connect) { [weak self] (data: [Any], ack: SocketAckEmitter) in
+            guard let role = UserDefaults.standard.string(forKey: "userRole"),
+                  let userId = UserDefaults.standard.string(forKey: "userId") else { return }
             self?.isConnected = true
             self?.socket.emit("join", role, userId)
+            if let bookingId = self?.activeBooking?.id {
+                self?.socket.emit("joinBooking", bookingId)
+            }
+            self?.restoreActiveBooking()
         }
         
         socket.on(clientEvent: .disconnect) { [weak self] (data: [Any], ack: SocketAckEmitter) in
             self?.isConnected = false
         }
-    }
-    
-    func disconnect() {
-        socket.disconnect()
-    }
-    
-    private func setupHandlers() {
+
         // Driver Events
         socket.on("newBooking") { [weak self] (data: [Any], ack: SocketAckEmitter) in
             guard let self = self, let dict = data.first as? [String: Any],
@@ -70,10 +76,32 @@ class SocketService: ObservableObject {
                     if let driverDict = dict["driver"] as? [String: Any] {
                         booking.driverName = driverDict["fullName"] as? String
                         booking.driverVehicle = driverDict["vehicleRegistration"] as? String
+                        booking.driverPhoneNumber = driverDict["phoneNumber"] as? String
                     }
                     self.activeBooking = booking
+                    self.socket.emit("joinBooking", booking.id)
                 }
             }
+        }
+
+        socket.on("bookingStatusUpdated") { [weak self] (data: [Any], ack: SocketAckEmitter) in
+            guard let self, let booking = self.decodeBooking(from: data.first) else { return }
+            DispatchQueue.main.async {
+                if booking.status == "completed" {
+                    self.activeBooking = booking
+                } else {
+                    var updated = booking
+                    updated.driverName = booking.driverName ?? self.activeBooking?.driverName
+                    updated.driverVehicle = booking.driverVehicle ?? self.activeBooking?.driverVehicle
+                    updated.driverPhoneNumber = booking.driverPhoneNumber ?? self.activeBooking?.driverPhoneNumber
+                    self.activeBooking = updated
+                }
+            }
+        }
+
+        socket.on("bookingCancelled") { [weak self] (data: [Any], ack: SocketAckEmitter) in
+            guard let self else { return }
+            DispatchQueue.main.async { self.activeBooking = nil }
         }
         
         socket.on("driverLocationUpdate") { [weak self] (data: [Any], ack: SocketAckEmitter) in
@@ -85,6 +113,7 @@ class SocketService: ObservableObject {
                 if var booking = self.activeBooking {
                     booking.driverLatitude = lat
                     booking.driverLongitude = lon
+                    booking.driverLocationUpdatedAt = dict["timestamp"] as? String
                     self.activeBooking = booking
                 }
             }
@@ -93,5 +122,33 @@ class SocketService: ObservableObject {
     
     func setActiveBooking(_ booking: BookingRequest?) {
         self.activeBooking = booking
+        if let booking { socket.emit("joinBooking", booking.id) }
+    }
+
+    func restoreActiveBooking() {
+        guard let userId = UserDefaults.standard.string(forKey: "userId") else { return }
+        Task {
+            do {
+                let booking = try await BookingManager.shared.fetchActiveBooking()
+                await MainActor.run {
+                    guard UserDefaults.standard.string(forKey: "userId") == userId else { return }
+                    guard let booking else {
+                        self.activeBooking = nil
+                        return
+                    }
+                    guard booking.patientId == userId || booking.driverId == userId else { return }
+                    self.activeBooking = booking
+                    self.socket.emit("joinBooking", booking.id)
+                }
+            } catch {
+                // Keep the local trip visible while the network reconnects.
+            }
+        }
+    }
+
+    private func decodeBooking(from value: Any?) -> BookingRequest? {
+        guard let dictionary = value as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: dictionary) else { return nil }
+        return try? JSONDecoder().decode(BookingRequest.self, from: data)
     }
 }

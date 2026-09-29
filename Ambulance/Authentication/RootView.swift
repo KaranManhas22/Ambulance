@@ -7,12 +7,17 @@ struct RootView: View {
         Group {
             if authManager.isAuthenticated {
                 switch authManager.currentRole {
+                case .admin:
+                    AdminHomeScreen()
                 case .driver:
                     DriverHomeScreen()
                 case .patient:
                     RideBookingView()
                 case .loading:
-                    ProgressView("Loading your profile...")
+                    ZStack {
+                        AppPageBackground()
+                        AppLoadingView(title: "Preparing your account")
+                    }
                 case .none:
                     NavigationStack {
                         LoginScreen(initialErrorMessage: authManager.authErrorMessage)

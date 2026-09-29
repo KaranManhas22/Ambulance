@@ -2,6 +2,7 @@ import Foundation
 import Combine
 
 enum LoginRole: String, Codable {
+    case admin
     case driver
     case patient = "user" // Maps backend 'user' role to iOS 'patient' role
     case loading
@@ -29,7 +30,7 @@ final class AuthManager: ObservableObject {
     }
 
     private func checkExistingSession() {
-        if let token = NetworkManager.shared.authToken, 
+        if NetworkManager.shared.authToken != nil,
            let roleStr = UserDefaults.standard.string(forKey: "userRole"),
            let role = LoginRole(rawValue: roleStr) {
             self.isAuthenticated = true
@@ -51,6 +52,9 @@ final class AuthManager: ObservableObject {
     }
 
     func signOut() {
+        SocketService.shared.setActiveBooking(nil)
+        SocketService.shared.pendingBookings = []
+        SocketService.shared.disconnect()
         NetworkManager.shared.authToken = nil
         UserDefaults.standard.removeObject(forKey: "userRole")
         UserDefaults.standard.removeObject(forKey: "userId")
@@ -59,9 +63,14 @@ final class AuthManager: ObservableObject {
         isAuthenticated = false
         authErrorMessage = nil
     }
+
+    func sessionExpired() {
+        signOut()
+        authErrorMessage = "Your session has expired. Please sign in again."
+    }
     
     func registerPatient(profile: UserProfile, password: String) async throws {
-        var dict = try JSONEncoder().encode(profile)
+        let dict = try JSONEncoder().encode(profile)
         var dictMap = try JSONSerialization.jsonObject(with: dict) as? [String: Any] ?? [:]
         dictMap["password"] = password
         
@@ -74,7 +83,7 @@ final class AuthManager: ObservableObject {
     }
     
     func registerDriver(profile: DriverProfile, password: String) async throws {
-        var dict = try JSONEncoder().encode(profile)
+        let dict = try JSONEncoder().encode(profile)
         var dictMap = try JSONSerialization.jsonObject(with: dict) as? [String: Any] ?? [:]
         dictMap["password"] = password
         

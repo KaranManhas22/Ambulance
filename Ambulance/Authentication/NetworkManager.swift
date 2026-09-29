@@ -6,13 +6,19 @@ enum NetworkError: Error, LocalizedError {
     case noData
     case decodingError
     case serverError(String)
+    case offline
+    case timedOut
+    case sessionExpired
     
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "Invalid server URL."
         case .noData: return "No data received from server."
-        case .decodingError: return "Failed to decode server response."
+        case .decodingError: return "We couldn't load this information. Please try again."
         case .serverError(let msg): return msg
+        case .offline: return "You're offline. Check your internet connection and try again."
+        case .timedOut: return "The server is taking too long to respond. Please try again."
+        case .sessionExpired: return "Your session has expired. Please sign in again."
         }
     }
 }
@@ -20,8 +26,7 @@ enum NetworkError: Error, LocalizedError {
 class NetworkManager {
     static let shared = NetworkManager()
     
-    // Use localhost for simulator testing. Change to your live server IP later.
-    private let baseURL = "https://ambulance.deployhub.in/api"
+    private let session: URLSession
     
     // Store JWT token securely (UserDefaults for now, Keychain recommended for production)
     var authToken: String? {
@@ -29,11 +34,16 @@ class NetworkManager {
         set { UserDefaults.standard.set(newValue, forKey: "authToken") }
     }
     
-    private init() {}
+    private init() {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 40
+        session = URLSession(configuration: configuration)
+    }
     
     // Helper to create requests with Auth header
     private func createRequest(path: String, method: String, body: Data? = nil) -> URLRequest? {
-        guard let url = URL(string: "\(baseURL)\(path)") else { return nil }
+        guard let url = URL(string: "\(AppConfiguration.apiURL.absoluteString)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -51,13 +61,33 @@ class NetworkManager {
             throw NetworkError.invalidURL
         }
         
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            switch error.code {
+            case .notConnectedToInternet, .networkConnectionLost: throw NetworkError.offline
+            case .timedOut: throw NetworkError.timedOut
+            default: throw error
+            }
+        }
         
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NetworkError.serverError("Invalid response")
         }
         
         if !(200...299).contains(httpResponse.statusCode) {
+            if httpResponse.statusCode == 401 && !path.hasPrefix("/auth/") {
+                if let currentToken = authToken,
+                   request.value(forHTTPHeaderField: "Authorization") == "Bearer \(currentToken)" {
+                    AuthManager.shared.sessionExpired()
+                }
+                throw NetworkError.sessionExpired
+            }
+            if httpResponse.statusCode >= 500 {
+                throw NetworkError.serverError("Service temporarily unavailable. Please try again shortly.")
+            }
             if let errorMsg = try? JSONDecoder().decode([String: String].self, from: data), let msg = errorMsg["message"] {
                 throw NetworkError.serverError(msg)
             }
@@ -65,7 +95,7 @@ class NetworkManager {
         }
         
         do {
-            let decodedData = try JSONDecoder().decode(T.self, from: data)
+            let decodedData = try APIJSON.decoder().decode(T.self, from: data)
             return decodedData
         } catch {
             throw NetworkError.decodingError

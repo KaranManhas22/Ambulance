@@ -11,6 +11,9 @@ import FirebaseCore
 @main
 struct AmbulanceApp: App {
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return }
+        #endif
         if FirebaseApp.app() == nil {
             FirebaseApp.configure()
         }
@@ -18,7 +21,19 @@ struct AmbulanceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--ui-preview") {
+                    DebugDesignPreview()
+                        .allowsHitTesting(false)
+                } else {
+                    RootView()
+                }
+                #else
+                RootView()
+                #endif
+            }
+            .tint(AppTheme.accent)
         }
     }
 }

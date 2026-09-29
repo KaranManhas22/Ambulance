@@ -3,25 +3,16 @@ import SwiftUI
 struct PatientProfileView: View {
     @State private var profile: UserProfile?
     @State private var isLoading = true
+    @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ZStack {
-                // Premium Background
-                LinearGradient(
-                    colors: [
-                        Color.appSystemGroupedBackground,
-                        Color.red.opacity(0.05),
-                        Color.appSecondarySystemBackground
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+                AppPageBackground()
                 
                 if isLoading {
-                    ProgressView("Loading Profile...")
+                    AppLoadingView(title: "Loading profile")
                 } else if let profile = profile {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 24) {
@@ -34,8 +25,7 @@ struct PatientProfileView: View {
                                 detailRow(title: "Phone", value: profile.phoneNumber, icon: "phone.fill", color: .green)
                             }
                             .padding(16)
-                            .background(.regularMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .appCard()
                             
                             VStack(spacing: 16) {
                                 sectionHeader(title: "Medical Profile", icon: "cross.case.fill")
@@ -58,8 +48,7 @@ struct PatientProfileView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.regularMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .appCard()
                             
                             Spacer(minLength: 40)
                         }
@@ -67,14 +56,8 @@ struct PatientProfileView: View {
                         .padding(.top, 10)
                     }
                 } else {
-                    VStack(spacing: 16) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 40))
-                            .foregroundColor(.orange)
-                        Text("Profile not found")
-                            .font(.headline)
-                        Text("We couldn't load your profile details.")
-                            .foregroundColor(.secondary)
+                    AppRetryView(title: "Profile unavailable", message: errorMessage ?? "We couldn't load your profile details. Please try again shortly.") {
+                        Task { await fetchProfile() }
                     }
                 }
             }
@@ -157,10 +140,12 @@ struct PatientProfileView: View {
     }
     
     private func fetchProfile() async {
+        isLoading = true
+        errorMessage = nil
         do {
             self.profile = try await NetworkManager.shared.request(path: "/user/profile", method: "GET")
         } catch {
-            print("Failed to fetch profile: \(error)")
+            errorMessage = error.localizedDescription
         }
         isLoading = false
     }

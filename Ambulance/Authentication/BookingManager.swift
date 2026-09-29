@@ -1,10 +1,20 @@
 import Foundation
 
+struct BookingLocation: Codable {
+    let latitude: Double
+    let longitude: Double
+    let address: String
+}
+
 struct BookingRequest: Codable, Identifiable {
     var _id: String?
     var id: String { _id ?? UUID().uuidString }
     
     let patientId: String
+    let patientName: String?
+    let patientPhoneNumber: String?
+    let pickupLocation: BookingLocation?
+    let destinationLocation: BookingLocation?
     let pickupTitle: String
     let dropOffTitle: String
     let dropOffLatitude: Double
@@ -17,15 +27,23 @@ struct BookingRequest: Codable, Identifiable {
     let routeDistanceMeters: Double?
     let expectedTravelTimeSeconds: Double?
     var status: String
-    let createdAt: Date?
+    let createdAt: String?
     var driverId: String? = nil
-    var acceptedAt: Date? = nil
+    var acceptedAt: String? = nil
+    var enRouteAt: String? = nil
+    var arrivedAt: String? = nil
+    var pickedUpAt: String? = nil
+    var hospitalArrivalAt: String? = nil
+    var completedAt: String? = nil
+    var cancelledAt: String? = nil
+    var cancellationReason: String? = nil
     var driverLatitude: Double? = nil
     var driverLongitude: Double? = nil
-    var driverLocationUpdatedAt: Date? = nil
+    var driverLocationUpdatedAt: String? = nil
     
     var driverName: String? = nil
     var driverVehicle: String? = nil
+    var driverPhoneNumber: String? = nil
 }
 
 enum BookingError: LocalizedError {
@@ -45,6 +63,8 @@ final class BookingManager {
 
     func createBooking(
         pickupTitle: String,
+        pickupLatitude: Double,
+        pickupLongitude: Double,
         dropOffTitle: String,
         dropOffLatitude: Double,
         dropOffLongitude: Double,
@@ -57,12 +77,11 @@ final class BookingManager {
         expectedTravelTimeSeconds: Double?
     ) async throws -> BookingRequest {
         
-        guard let userId = UserDefaults.standard.string(forKey: "userId") else {
+        guard UserDefaults.standard.string(forKey: "userId") != nil else {
             throw BookingError.missingAuthenticatedUser
         }
 
         let dict: [String: Any] = [
-            "patientId": userId,
             "pickupTitle": pickupTitle,
             "dropOffTitle": dropOffTitle,
             "dropOffLatitude": dropOffLatitude,
@@ -74,11 +93,11 @@ final class BookingManager {
             "estimatedFare": estimatedFare,
             "routeDistanceMeters": routeDistanceMeters ?? 0,
             "expectedTravelTimeSeconds": expectedTravelTimeSeconds ?? 0,
-            "status": "pending",
+            "status": "searching",
             
             // Map flat fields to Node backend schema if needed
             "pickupLocation": [
-                "latitude": 0, "longitude": 0, "address": pickupTitle
+                "latitude": pickupLatitude, "longitude": pickupLongitude, "address": pickupTitle
             ],
             "destinationLocation": [
                 "latitude": dropOffLatitude, "longitude": dropOffLongitude, "address": dropOffTitle
@@ -102,6 +121,28 @@ final class BookingManager {
     func fetchPendingBookings() async throws -> [BookingRequest] {
         let response: [BookingRequest] = try await NetworkManager.shared.request(path: "/bookings", method: "GET")
         return response
+    }
+
+    func fetchMyBookings() async throws -> [BookingRequest] {
+        try await NetworkManager.shared.request(path: "/bookings/mine", method: "GET")
+    }
+
+    func fetchBooking(bookingId: String) async throws -> BookingRequest {
+        try await NetworkManager.shared.request(path: "/bookings/\(bookingId)", method: "GET")
+    }
+
+    func fetchActiveBooking() async throws -> BookingRequest? {
+        try await NetworkManager.shared.request(path: "/bookings/active", method: "GET")
+    }
+
+    func cancelBooking(bookingId: String, reason: String = "Cancelled by patient") async throws -> BookingRequest {
+        let body = try JSONSerialization.data(withJSONObject: ["reason": reason])
+        return try await NetworkManager.shared.request(path: "/bookings/\(bookingId)/cancel", method: "PUT", body: body)
+    }
+
+    func updateStatus(bookingId: String, status: String) async throws -> BookingRequest {
+        let body = try JSONSerialization.data(withJSONObject: ["status": status])
+        return try await NetworkManager.shared.request(path: "/bookings/\(bookingId)/status", method: "PUT", body: body)
     }
     
     func updateLocation(bookingId: String, latitude: Double, longitude: Double) async throws {

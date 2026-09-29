@@ -9,17 +9,27 @@ const http = require('http');
 const { Server } = require('socket.io');
 
 const app = express();
+app.set('trust proxy', 1);
+
+const allowedOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(',').map(origin => origin.trim())
+  : '*';
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT']
+    origin: allowedOrigins,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
   }
 });
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+app.get('/health', (_req, res) => {
+  res.status(200).json({ status: 'ok', service: 'ambulance-api' });
+});
 
 // Make io accessible in routes
 app.set('io', io);
@@ -42,16 +52,25 @@ app.use('/api/auth', authRoutes);
 app.use('/api/user/profile', profileRoutes);
 app.use('/api/bookings', bookingRoutes);
 
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ message: 'Unexpected server error' });
+});
+
 // Socket.io for Real-time
 io.on('connection', (socket) => {
   console.log(`🔌 New client connected: ${socket.id}`);
   
   socket.on('join', (role, userId) => {
-    socket.join(userId); // Join personal room for targeted notifications
+    socket.join(`${role === 'driver' ? 'driver' : 'user'}:${userId}`);
     if (role === 'driver') {
-      socket.join('drivers'); // Join drivers room to receive broadcasted requests
-      console.log(`Driver ${userId} joined room 'drivers'`);
+      socket.join('drivers:available');
+      console.log(`Driver ${userId} joined available-driver room`);
     }
+  });
+
+  socket.on('joinBooking', (bookingId) => {
+    if (bookingId) socket.join(`booking:${bookingId}`);
   });
 
   socket.on('disconnect', () => {

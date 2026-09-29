@@ -7,6 +7,7 @@ struct LoginScreen: View {
     @State private var password = ""
     @State private var isPulsing = false
     @State private var isLoggingIn = false
+    @State private var isPasswordVisible = false
     @State private var errorMessage = ""
     @State private var showingRolePopup = false
     @State private var navigateToDriverRegistration = false
@@ -32,8 +33,11 @@ struct LoginScreen: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
+        ZStack {
+            AppPageBackground()
+
+            ScrollView(showsIndicators: false) {
+              VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 32)
 
                 trustIcon
@@ -49,28 +53,31 @@ struct LoginScreen: View {
                     .foregroundColor(.secondary)
                     .padding(.bottom, 32)
 
-                inputFields
-                    .padding(.bottom, 24)
+                VStack(spacing: 20) {
+                    inputFields
 
-                if !errorMessage.isEmpty {
-                    errorView
-                        .padding(.bottom, 24)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                    if !errorMessage.isEmpty {
+                        errorView
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    loginButton
                 }
-
-                loginButton
+                .padding(18)
+                .appCard()
 
                 signUpPrompt
                     .padding(.top, 28)
                     .padding(.bottom, 24)
 
                 Spacer(minLength: 24)
+              }
+              .padding(.horizontal, 24)
+              .frame(maxWidth: 560, alignment: .leading)
+              .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.appSystemBackground)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationBarHidden(true)
         .navigationDestination(isPresented: $navigateToDriverRegistration) {
@@ -139,7 +146,8 @@ struct LoginScreen: View {
                 icon: "lock.fill",
                 placeholder: "Password",
                 text: $password,
-                isFocused: focusedField == .password
+                isFocused: focusedField == .password,
+                isVisible: $isPasswordVisible
             )
             .focused($focusedField, equals: .password)
         }
@@ -183,8 +191,9 @@ struct LoginScreen: View {
             .foregroundColor(isFormValid ? .white : .secondary)
             .frame(maxWidth: .infinity)
             .frame(height: 56)
-            .background(isFormValid ? Color.black : Color.appSystemGray4)
+            .background(isFormValid ? AppTheme.accent : Color.appSystemGray4)
             .clipShape(Capsule())
+            .shadow(color: isFormValid ? AppTheme.accent.opacity(0.22) : .clear, radius: 12, y: 6)
         }
         .disabled(!isFormValid || isLoggingIn)
         .buttonStyle(ScaleButtonStyle())
@@ -273,6 +282,7 @@ private struct LoginSecureInputRow: View {
     let placeholder: String
     @Binding var text: String
     let isFocused: Bool
+    @Binding var isVisible: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -280,10 +290,26 @@ private struct LoginSecureInputRow: View {
                 .foregroundColor(isFocused ? .red : Color.appSystemGray3)
                 .frame(width: 24)
 
-            SecureField(placeholder, text: $text)
-                .font(.system(size: 16, weight: .semibold))
-                .appTextInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            Group {
+                if isVisible {
+                    TextField(placeholder, text: $text)
+                } else {
+                    SecureField(placeholder, text: $text)
+                }
+            }
+            .font(.system(size: 16, weight: .semibold))
+            .appTextInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+
+            Button {
+                isVisible.toggle()
+            } label: {
+                Image(systemName: isVisible ? "eye.slash.fill" : "eye.fill")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isVisible ? "Hide password" : "Show password")
         }
         .frame(height: 56)
         .padding(.horizontal, 16)

@@ -3,25 +3,16 @@ import SwiftUI
 struct DriverProfileView: View {
     @State private var profile: DriverProfile?
     @State private var isLoading = true
+    @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ZStack {
-                // Premium Background
-                LinearGradient(
-                    colors: [
-                        Color.appSystemGroupedBackground,
-                        Color.red.opacity(0.05),
-                        Color.appSecondarySystemBackground
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+                AppPageBackground()
                 
                 if isLoading {
-                    ProgressView("Loading Profile...")
+                    AppLoadingView(title: "Loading profile")
                 } else if let profile = profile {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 24) {
@@ -40,8 +31,7 @@ struct DriverProfileView: View {
                                 detailRow(title: "License No.", value: profile.licenseNumber, icon: "lanyardcard.fill", color: .purple)
                             }
                             .padding(16)
-                            .background(.regularMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .appCard()
                             
                             VStack(spacing: 16) {
                                 sectionHeader(title: "Ambulance Details", icon: "car.fill")
@@ -66,8 +56,7 @@ struct DriverProfileView: View {
                                 }
                             }
                             .padding(16)
-                            .background(.regularMaterial)
-                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .appCard()
                             
                             Spacer(minLength: 40)
                         }
@@ -75,14 +64,8 @@ struct DriverProfileView: View {
                         .padding(.top, 10)
                     }
                 } else {
-                    VStack(spacing: 16) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 40))
-                            .foregroundColor(.orange)
-                        Text("Profile not found")
-                            .font(.headline)
-                        Text("We couldn't load your driver profile.")
-                            .foregroundColor(.secondary)
+                    AppRetryView(title: "Profile unavailable", message: errorMessage ?? "We couldn't load your driver profile. Please try again shortly.") {
+                        Task { await fetchProfile() }
                     }
                 }
             }
@@ -108,13 +91,13 @@ struct DriverProfileView: View {
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [Color.blue, Color.blue.opacity(0.8)],
+                            colors: [AppTheme.accent, AppTheme.accent.opacity(0.8)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
                     .frame(width: 86, height: 86)
-                    .shadow(color: Color.blue.opacity(0.3), radius: 12, y: 6)
+                    .shadow(color: AppTheme.accent.opacity(0.3), radius: 12, y: 6)
                 
                 Text(String(profile.fullName.prefix(1)).uppercased())
                     .font(.system(size: 38, weight: .bold, design: .rounded))
@@ -185,10 +168,12 @@ struct DriverProfileView: View {
     }
     
     private func fetchProfile() async {
+        isLoading = true
+        errorMessage = nil
         do {
             self.profile = try await NetworkManager.shared.request(path: "/user/profile", method: "GET")
         } catch {
-            print("Failed to fetch profile: \(error)")
+            errorMessage = error.localizedDescription
         }
         isLoading = false
     }
