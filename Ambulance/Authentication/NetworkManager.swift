@@ -16,8 +16,8 @@ enum NetworkError: Error, LocalizedError {
         case .noData: return "No data received from server."
         case .decodingError: return "We couldn't load this information. Please try again."
         case .serverError(let msg): return msg
-        case .offline: return "You're offline. Check your internet connection and try again."
-        case .timedOut: return "The server is taking too long to respond. Please try again."
+        case .offline: return "We can’t reach RESQ. Check your mobile data or Wi‑Fi and try again."
+        case .timedOut: return "RESQ couldn’t reach the service in time. Check your connection and try again."
         case .sessionExpired: return "Your session has expired. Please sign in again."
         }
     }
@@ -36,8 +36,12 @@ class NetworkManager {
     
     private init() {
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 40
+        configuration.waitsForConnectivity = false
+        configuration.allowsExpensiveNetworkAccess = true
+        configuration.allowsConstrainedNetworkAccess = true
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 25
         session = URLSession(configuration: configuration)
     }
     
@@ -46,6 +50,8 @@ class NetworkManager {
         guard let url = URL(string: "\(AppConfiguration.apiURL.absoluteString)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
         if let token = authToken {
@@ -67,7 +73,9 @@ class NetworkManager {
             (data, response) = try await session.data(for: request)
         } catch let error as URLError {
             switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost: throw NetworkError.offline
+            case .notConnectedToInternet, .networkConnectionLost,
+                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                throw NetworkError.offline
             case .timedOut: throw NetworkError.timedOut
             default: throw error
             }

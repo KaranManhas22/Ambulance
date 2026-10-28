@@ -57,6 +57,7 @@ struct DriverRegistrationView: View {
     @State private var vehicleRegistration = ""
     @State private var selectedCategory: AmbulanceCategory = .bls
     @State private var selectedEquipment: Set<String> = []
+    @State private var isPasswordVisible = false
     @State private var isSubmitting = false
     @State private var showAlert = false
     @State private var alertMessage = ""
@@ -113,14 +114,30 @@ struct DriverRegistrationView: View {
         !trimmedVehicleRegistration.isEmpty
     }
 
+    private var completedRequiredFields: Int {
+        [isEmailValid, password.count >= 6, !trimmedFullName.isEmpty,
+         !trimmedPhoneNumber.isEmpty, !trimmedLicenseNumber.isEmpty,
+         !trimmedVehicleRegistration.isEmpty].filter { $0 }.count
+    }
+
+    private var nextRequirement: String {
+        if !isEmailValid { return "Enter a valid email address" }
+        if password.count < 6 { return "Create a password with at least 6 characters" }
+        if trimmedFullName.isEmpty { return "Enter your full name" }
+        if trimmedPhoneNumber.isEmpty { return "Enter your phone number" }
+        if trimmedLicenseNumber.isEmpty { return "Enter your driving license" }
+        if trimmedVehicleRegistration.isEmpty { return "Enter your vehicle registration" }
+        return "Ready to create your account"
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 22) {
-                DriverRegistrationHeader()
+                DriverRegistrationHeader(completedFields: completedRequiredFields, nextRequirement: nextRequirement)
 
                 DriverFormSection(title: "Account", subtitle: "Secure login details") {
                     DriverInputRow(icon: "envelope.fill", title: "Email Address", text: $email, keyboard: .emailAddress, capitalization: .never)
-                    DriverSecureInputRow(icon: "lock.fill", title: "Password", text: $password)
+                    DriverSecureInputRow(icon: "lock.fill", title: "Password", text: $password, isVisible: $isPasswordVisible)
                 }
 
                 DriverFormSection(title: "Driver Details", subtitle: "Identity and contact information") {
@@ -130,7 +147,7 @@ struct DriverRegistrationView: View {
 
                     HStack {
                         Label("Experience", systemImage: "star.fill")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundColor(.primary)
                         
                         Spacer()
@@ -145,9 +162,9 @@ struct DriverRegistrationView: View {
                             }) {
                                 Image(systemName: "minus")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(experienceYears > 0 ? AppTheme.accentText : .secondary)
                                     .frame(width: 32, height: 32)
-                                    .background(experienceYears > 0 ? Color.red : Color.appSystemGray4)
+                                    .background(AppTheme.inset)
                                     .clipShape(Circle())
                             }
                             .disabled(experienceYears == 0)
@@ -168,15 +185,15 @@ struct DriverRegistrationView: View {
                             }) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(AppTheme.accentText)
                                     .frame(width: 32, height: 32)
-                                    .background(Color.red)
+                                    .background(AppTheme.inset)
                                     .clipShape(Circle())
                             }
                             .buttonStyle(ScaleButtonStyle())
                         }
                         .padding(4)
-                        .background(Color.appSystemGray6)
+                        .background(AppTheme.inset)
                         .clipShape(Capsule())
                     }
                     .padding(.vertical, 6)
@@ -211,7 +228,7 @@ struct DriverRegistrationView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.category)
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(.red)
+                                .foregroundColor(AppTheme.accentText)
 
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 10) {
                                 ForEach(group.items) { equipment in
@@ -229,17 +246,18 @@ struct DriverRegistrationView: View {
                     }
                 }
 
-                Spacer(minLength: 96)
+                Spacer(minLength: 24)
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
         }
-        .background(Color.appSystemGroupedBackground.ignoresSafeArea())
-        .navigationTitle("Driver Registration")
+        .background(AppPageBackground())
+        .navigationTitle("Create driver account")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             DriverSubmitBar(
                 title: "Complete Registration",
+                supportingText: nextRequirement,
                 isEnabled: isFormValid,
                 isSubmitting: isSubmitting,
                 action: submitToFirebase
@@ -300,26 +318,45 @@ struct DriverRegistrationView: View {
 }
 
 private struct DriverRegistrationHeader: View {
+    let completedFields: Int
+    let nextRequirement: String
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Color.red.opacity(0.12))
-                    .frame(width: 64, height: 64)
-                Image(systemName: "cross.case.fill")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundColor(.red)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image(systemName: "steeringwheel")
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Driver account")
+                        .font(.title2.weight(.semibold))
+                    Text("Add your details to receive requests.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Register your ambulance")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(.primary)
-                Text("Add verified driver, vehicle, and equipment details for emergency dispatch.")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text("Required details")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(completedFields)/6")
+                        .foregroundStyle(AppTheme.accentText)
+                }
+                .font(.footnote.weight(.medium))
+                ProgressView(value: Double(completedFields), total: 6)
+                    .tint(AppTheme.accent)
+                Text(nextRequirement)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
+            .padding(14)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -334,9 +371,9 @@ private struct DriverFormSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 20, weight: .bold))
+                .font(.headline)
                 Text(subtitle)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.footnote)
                     .foregroundColor(.secondary)
             }
 
@@ -344,9 +381,8 @@ private struct DriverFormSection<Content: View>: View {
                 content
             }
             .padding(16)
-            .background(Color.appSecondarySystemGroupedBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: .black.opacity(0.04), radius: 12, y: 5)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppTheme.border))
         }
     }
 }
@@ -359,24 +395,28 @@ private struct DriverInputRow: View {
     var capitalization: AppTextInputAutocapitalization = .sentences
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.red)
-                .frame(width: 28, height: 28)
-                .background(Color.red.opacity(0.1))
-                .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
 
-            TextField(title, text: $text)
-                .font(.system(size: 16, weight: .semibold))
-                .appKeyboardType(keyboard)
-                .appTextInputAutocapitalization(capitalization)
-                .autocorrectionDisabled()
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(AppTheme.accentText)
+                    .frame(width: 24)
+
+                TextField("Enter \(title.lowercased())", text: $text)
+                    .font(.subheadline.weight(.medium))
+                    .appKeyboardType(keyboard)
+                    .appTextInputAutocapitalization(capitalization)
+                    .autocorrectionDisabled()
+            }
+            .frame(minHeight: 44)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .background(Color.appSystemGray6)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(13)
+        .background(AppTheme.inset.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border))
     }
 }
 
@@ -384,25 +424,46 @@ private struct DriverSecureInputRow: View {
     let icon: String
     let title: String
     @Binding var text: String
+    @Binding var isVisible: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.red)
-                .frame(width: 28, height: 28)
-                .background(Color.red.opacity(0.1))
-                .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
 
-            SecureField(title, text: $text)
-                .font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(AppTheme.accentText)
+                    .frame(width: 24)
+
+                Group {
+                    if isVisible {
+                        TextField("At least 6 characters", text: $text)
+                    } else {
+                        SecureField("At least 6 characters", text: $text)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
                 .appTextInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+
+                Button {
+                    isVisible.toggle()
+                } label: {
+                    Image(systemName: isVisible ? "eye.slash" : "eye")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isVisible ? "Hide password" : "Show password")
+            }
+            .frame(minHeight: 44)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .background(Color.appSystemGray6)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(13)
+        .background(AppTheme.inset.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border))
     }
 }
 
@@ -422,7 +483,7 @@ private struct DriverCategoryChip: View {
             .foregroundColor(isSelected ? .white : .primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(isSelected ? Color.red : Color.appSystemGray6)
+            .background(isSelected ? AppTheme.accent : AppTheme.inset)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -448,11 +509,11 @@ private struct DriverEquipmentChip: View {
             .foregroundColor(.primary)
             .padding(.vertical, 10)
             .padding(.horizontal, 12)
-            .background(isSelected ? Color.green.opacity(0.12) : Color.appSystemGray6)
+            .background(isSelected ? AppTheme.success.opacity(0.10) : AppTheme.inset)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Color.green.opacity(0.45) : Color.clear, lineWidth: 1)
+                    .stroke(isSelected ? AppTheme.success.opacity(0.45) : AppTheme.border, lineWidth: 1)
             }
         }
         .buttonStyle(.plain)
@@ -461,32 +522,42 @@ private struct DriverEquipmentChip: View {
 
 private struct DriverSubmitBar: View {
     let title: String
+    let supportingText: String
     let isEnabled: Bool
     let isSubmitting: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                if isSubmitting {
-                    ProgressView()
-                        .tint(.white)
+        VStack(spacing: 10) {
+            Text(supportingText)
+                .font(.footnote)
+                .foregroundStyle(isEnabled ? AppTheme.successText : .secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    if isSubmitting {
+                        ProgressView().tint(.white)
+                    }
+                    Text(isSubmitting ? "Creating account…" : title)
+                    Spacer()
+                    Image(systemName: "arrow.right")
                 }
-                Text(isSubmitting ? "Submitting" : title)
-                    .font(.system(size: 17, weight: .bold))
+                .font(.headline)
+                .foregroundColor(isEnabled ? .white : .secondary)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity)
+                .frame(height: 54)
+                .background(isEnabled ? AppTheme.accent : AppTheme.inset, in: RoundedRectangle(cornerRadius: 14))
             }
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .background(isEnabled ? Color.black : Color.appSystemGray4)
-            .clipShape(Capsule())
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 10)
-            .background(.regularMaterial)
+            .disabled(!isEnabled || isSubmitting)
+            .buttonStyle(.plain)
         }
-        .disabled(!isEnabled || isSubmitting)
-        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(AppTheme.surface)
+        .overlay(alignment: .top) { Divider() }
         .animation(.snappy, value: isEnabled)
     }
 }

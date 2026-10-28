@@ -17,6 +17,7 @@ struct AmbulanceApp: App {
         if FirebaseApp.app() == nil {
             FirebaseApp.configure()
         }
+        _ = ActivityNotificationService.shared
     }
 
     var body: some Scene {

@@ -1,11 +1,14 @@
 import SwiftUI
+import Combine
 
 struct OnboardingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasAppeared = false
     @State private var isPulsing = false
+    private let pulseAnimation = Animation.easeInOut(duration: 1.8).repeatForever(autoreverses: true)
 
     var body: some View {
-        NavigationStack {
+        Group {
             ZStack {
                 // Premium light-mode aesthetic gradient with subtle warm depth
                 LinearGradient(
@@ -28,7 +31,7 @@ struct OnboardingView: View {
 
                     Spacer(minLength: 30)
 
-                    NavigationLink(destination: RootView()) {
+                    NavigationLink(value: "root") {
                         HStack(spacing: 12) {
                             Text("Get Started")
                             Image(systemName: "arrow.right")
@@ -55,14 +58,21 @@ struct OnboardingView: View {
                     .opacity(hasAppeared ? 1 : 0)
                 }
             }
-            .navigationBarHidden(true)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: String.self) { value in
+                if value == "root" {
+                    RootView()
+                }
+            }
         }
         .onAppear {
             withAnimation(.spring(response: 0.85, dampingFraction: 0.82)) {
                 hasAppeared = true
             }
-            withAnimation(Animation.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                isPulsing = true
+            if !reduceMotion {
+                withAnimation(pulseAnimation) {
+                    isPulsing = true
+                }
             }
         }
     }
@@ -91,6 +101,7 @@ struct OnboardingView: View {
             }
             .offset(y: hasAppeared ? 0 : 24)
             .opacity(hasAppeared ? 1 : 0)
+            .animation(.spring(response: 0.85, dampingFraction: 0.82), value: hasAppeared)
         }
     }
 
@@ -138,6 +149,8 @@ struct OnboardingView: View {
                 .font(.system(size: 48, weight: .bold))
                 .foregroundColor(.white)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("RESQ emblem")
     }
 }
 
@@ -147,9 +160,12 @@ struct ScaleButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .transaction { t in t.animation = nil }
     }
 }
 
 #Preview {
-    OnboardingView()
+    NavigationStack {
+        OnboardingView()
+    }
 }

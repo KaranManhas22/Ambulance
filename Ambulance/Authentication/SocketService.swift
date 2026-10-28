@@ -54,6 +54,14 @@ class SocketService: ObservableObject {
             
             DispatchQueue.main.async {
                 self.pendingBookings.append(booking)
+                if UserDefaults.standard.string(forKey: "userRole") == "driver" {
+                    ActivityNotificationService.shared.notify(
+                        title: "New ambulance request",
+                        body: "Pickup at \(booking.pickupTitle) · \(booking.ambulanceTier)",
+                        bookingID: booking.id,
+                        activity: "new-request"
+                    )
+                }
             }
         }
         
@@ -80,6 +88,15 @@ class SocketService: ObservableObject {
                     }
                     self.activeBooking = booking
                     self.socket.emit("joinBooking", booking.id)
+                    if UserDefaults.standard.string(forKey: "userRole") == "user" {
+                        let driverName = booking.driverName ?? "A driver"
+                        ActivityNotificationService.shared.notify(
+                            title: "Ambulance assigned",
+                            body: "\(driverName) accepted your request and is preparing to respond.",
+                            bookingID: booking.id,
+                            activity: "accepted"
+                        )
+                    }
                 }
             }
         }
@@ -96,12 +113,33 @@ class SocketService: ObservableObject {
                     updated.driverPhoneNumber = booking.driverPhoneNumber ?? self.activeBooking?.driverPhoneNumber
                     self.activeBooking = updated
                 }
+                if UserDefaults.standard.string(forKey: "userRole") == "user",
+                   let message = self.patientNotification(for: booking.status) {
+                    ActivityNotificationService.shared.notify(
+                        title: message.title,
+                        body: message.body,
+                        bookingID: booking.id,
+                        activity: booking.status
+                    )
+                }
             }
         }
 
         socket.on("bookingCancelled") { [weak self] (data: [Any], ack: SocketAckEmitter) in
             guard let self else { return }
-            DispatchQueue.main.async { self.activeBooking = nil }
+            let booking = self.decodeBooking(from: data.first)
+            DispatchQueue.main.async {
+                self.activeBooking = nil
+                if UserDefaults.standard.string(forKey: "userRole") == "driver",
+                   let booking {
+                    ActivityNotificationService.shared.notify(
+                        title: "Request cancelled",
+                        body: "The patient cancelled the pickup at \(booking.pickupTitle).",
+                        bookingID: booking.id,
+                        activity: "cancelled"
+                    )
+                }
+            }
         }
         
         socket.on("driverLocationUpdate") { [weak self] (data: [Any], ack: SocketAckEmitter) in
@@ -150,5 +188,24 @@ class SocketService: ObservableObject {
         guard let dictionary = value as? [String: Any],
               let data = try? JSONSerialization.data(withJSONObject: dictionary) else { return nil }
         return try? JSONDecoder().decode(BookingRequest.self, from: data)
+    }
+
+    private func patientNotification(for status: String) -> (title: String, body: String)? {
+        switch status {
+        case "en_route":
+            return ("Ambulance is on the way", "Your driver has started toward the pickup location.")
+        case "arrived":
+            return ("Ambulance has arrived", "Your driver is waiting at the pickup location.")
+        case "picked_up":
+            return ("Patient picked up", "The trip to the hospital has started.")
+        case "heading_to_hospital":
+            return ("Heading to the hospital", "Your ambulance is now travelling to the destination.")
+        case "reached_hospital":
+            return ("Hospital reached", "Your ambulance has arrived at the destination.")
+        case "completed":
+            return ("Trip completed", "The ambulance journey has been completed.")
+        default:
+            return nil
+        }
     }
 }

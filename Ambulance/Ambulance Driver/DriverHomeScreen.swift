@@ -24,6 +24,10 @@ struct DriverHomeScreen: View {
     @State private var isUpdatingTrip = false
     @State private var presentedDispatch: BookingRequest?
 
+    init(previewOnline: Bool = false) {
+        _isOnline = State(initialValue: previewOnline)
+    }
+
     var visiblePendingBookings: [BookingRequest] {
         socketService.pendingBookings.filter { booking in
             guard let id = booking.id as String? else { return false }
@@ -34,7 +38,7 @@ struct DriverHomeScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 24) {
                     headerView
 
                     statusCard
@@ -48,9 +52,9 @@ struct DriverHomeScreen: View {
                             }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
+                    } else {
+                        offlineGuidance
                     }
-
-                    logoutButton
 
                     Spacer(minLength: 24)
                 }
@@ -82,6 +86,9 @@ struct DriverHomeScreen: View {
             }
         }
         .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return }
+            #endif
             headerProfile = try? await NetworkManager.shared.request(path: "/user/profile")
             if let booking = try? await BookingManager.shared.fetchActiveBooking() {
                 await MainActor.run {
@@ -111,7 +118,7 @@ struct DriverHomeScreen: View {
         .sheet(item: $presentedDispatch) { booking in
             VStack(spacing: 18) {
                 Capsule()
-                    .fill(Color.white.opacity(0.2))
+                    .fill(Color.secondary.opacity(0.25))
                     .frame(width: 48, height: 5)
                     .padding(.top, 12)
 
@@ -133,8 +140,8 @@ struct DriverHomeScreen: View {
                 Spacer(minLength: 0)
             }
             .presentationDetents([.height(490), .large])
-            .presentationBackground(Color(red: 0.025, green: 0.045, blue: 0.09))
-            .presentationCornerRadius(30)
+            .presentationBackground(AppTheme.surface)
+            .presentationCornerRadius(24)
         }
         .alert("Log Out", isPresented: $showingLogoutAlert) {
             Button("Cancel", role: .cancel) { }
@@ -155,72 +162,65 @@ struct DriverHomeScreen: View {
 
     private var headerView: some View {
         HStack(spacing: 14) {
-            Button(action: {
-                showingProfile = true
-            }) {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.red.opacity(0.12))
-                            .frame(width: 58, height: 58)
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 25, weight: .bold))
-                            .foregroundColor(.red)
-                    }
+            Image(systemName: "waveform.path.ecg")
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 13))
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(headerProfile?.fullName ?? "Ambulance driver")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundColor(.primary)
-                        Text(headerProfile.map { "\($0.category) partner" } ?? "Emergency response partner")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.secondary)
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("RESQ Driver")
+                    .font(.headline.weight(.semibold))
+                Text(headerProfile?.fullName ?? "Emergency transport")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
+            Spacer(minLength: 0)
 
-            Spacer()
-
-            Image(systemName: isOnline ? "dot.radiowaves.left.and.right" : "moon.zzz.fill")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundColor(isOnline ? .green : .secondary)
-                .frame(width: 48, height: 48)
-                .background(Color.appSecondarySystemGroupedBackground)
-                .clipShape(Circle())
-                .accessibilityLabel(isOnline ? "Online" : "Offline")
+            Menu {
+                Button("My profile", systemImage: "person.crop.circle") { showingProfile = true }
+                Button("Log out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    showingLogoutAlert = true
+                }
+            } label: {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 21))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(AppTheme.border))
+            }
+            .accessibilityLabel("Driver account menu")
         }
     }
 
     private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(isOnline ? "Live request queue" : "You are offline")
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(isOnline ? "\(visiblePendingBookings.count) pending request\(visiblePendingBookings.count == 1 ? "" : "s") available. Accept one ride when ready." : "Go online to receive ambulance bookings")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.75))
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: isOnline ? "antenna.radiowaves.left.and.right" : "steeringwheel")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(isOnline ? AppTheme.successText : AppTheme.accentText)
+                    .frame(width: 48, height: 48)
+                    .background((isOnline ? AppTheme.success : AppTheme.accent).opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isOnline ? "Ready for requests" : "You’re offline")
+                        .font(.title2.weight(.semibold))
+                    Text(isOnline ? "We’ll show new requests here as they arrive." : "Go online when you’re ready to receive ambulance requests.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Spacer()
-
-                Image(systemName: isOnline ? "antenna.radiowaves.left.and.right" : "power")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(isOnline ? .green : .white.opacity(0.8))
-                    .frame(width: 48, height: 48)
-                    .background(Color.white.opacity(0.14))
-                    .clipShape(Circle())
+                Spacer(minLength: 0)
             }
 
-            if isOnline {
-                HStack(spacing: 10) {
-                    DriverStatusPill(icon: "antenna.radiowaves.left.and.right", title: "Listening")
-                    DriverStatusPill(icon: "bolt.heart.fill", title: "Emergency ready")
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(isOnline ? AppTheme.success : Color.secondary.opacity(0.5))
+                    .frame(width: 8, height: 8)
+                Text(isOnline ? "Online · Available" : "Offline · Not receiving requests")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(isOnline ? AppTheme.successText : .secondary)
             }
 
             Button {
@@ -232,49 +232,32 @@ struct DriverHomeScreen: View {
                     Image(systemName: isOnline ? "power" : "checkmark.shield.fill")
                     Text(socketService.activeBooking != nil ? "Active trip in progress" : (isOnline ? "Go Offline" : "Go Online"))
                 }
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(isOnline ? .white : .black)
+                .font(.headline)
+                .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 56)
-                .background(isOnline ? Color.red : Color.white)
-                .clipShape(Capsule())
+                .frame(height: 54)
+                .background(isOnline ? AppTheme.navy : AppTheme.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(ScaleButtonStyle())
             .disabled(socketService.activeBooking != nil)
         }
-        .padding(22)
-        .background(
-            ZStack {
-                if isOnline {
-                    LinearGradient(
-                        colors: [Color.black, Color.red.opacity(0.95)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                } else {
-                    LinearGradient(
-                        colors: [Color.black, Color.appSystemGray.opacity(0.8)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: isOnline ? .red.opacity(0.16) : .black.opacity(0.16), radius: 18, y: 10)
+        .padding(20)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(AppTheme.border))
     }
 
     private var requestQueueSection: some View {
-        DriverSectionCard(title: "Pending Requests") {
+        DriverSectionCard(title: "Requests") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Choose one request to accept")
-                        .font(.system(size: 14, weight: .semibold))
+                    Text("New requests appear automatically")
+                        .font(.subheadline)
                         .foregroundColor(.secondary)
                     Spacer()
-                    Text("\(visiblePendingBookings.count)/10")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.red)
+                    Text("\(visiblePendingBookings.count) new")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(AppTheme.accentText)
                 }
 
                 if visiblePendingBookings.isEmpty {
@@ -282,15 +265,15 @@ struct DriverHomeScreen: View {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .font(.system(size: 26, weight: .bold))
                             .foregroundColor(.secondary)
-                        Text("Waiting for new bookings")
-                            .font(.system(size: 15, weight: .bold))
-                        Text("Pending patient requests will appear here automatically.")
-                            .font(.system(size: 13, weight: .medium))
+                        Text("No requests right now")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Keep this screen open while you’re available. New patient requests will appear here.")
+                            .font(.footnote)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                    .padding(.vertical, 30)
                 } else {
                     ForEach(visiblePendingBookings, id: \.id) { booking in
                         DriverBookingRequestCard(
@@ -305,12 +288,38 @@ struct DriverHomeScreen: View {
         }
     }
 
+    private var offlineGuidance: some View {
+        DriverSectionCard(title: "Before you go online") {
+            VStack(spacing: 17) {
+                guidanceRow("location", title: "Keep location enabled", detail: "Your position helps us find nearby requests.")
+                guidanceRow("cross.case", title: "Check your ambulance", detail: "Confirm your equipment is ready for your service type.")
+                guidanceRow("bell", title: "Stay available", detail: "New patient requests appear when you’re online.")
+            }
+        }
+    }
+
+    private func guidanceRow(_ icon: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(AppTheme.accentText)
+                .frame(width: 36, height: 36)
+                .background(AppTheme.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func activeTripSection(_ booking: BookingRequest) -> some View {
-        DriverSectionCard(title: "Active Emergency") {
+        DriverSectionCard(title: "Current trip") {
             VStack(alignment: .leading, spacing: 16) {
                 Label(driverStatusTitle(booking.status), systemImage: "cross.case.fill")
                     .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(AppTheme.accentText)
                 DriverRouteRow(dotColor: .blue, title: "Pickup", value: booking.pickupTitle)
                 DriverRouteRow(dotColor: .red, title: "Hospital", value: booking.dropOffTitle)
 
@@ -322,7 +331,7 @@ struct DriverHomeScreen: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 54)
-                        .background(Color(red: 0.06, green: 0.10, blue: 0.20), in: RoundedRectangle(cornerRadius: 16))
+                        .background(AppTheme.navy, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
 
@@ -333,8 +342,7 @@ struct DriverHomeScreen: View {
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 54)
-                            .background(Color.red.gradient)
-                            .clipShape(Capsule())
+                            .background(AppTheme.success, in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(ScaleButtonStyle())
                     .disabled(isUpdatingTrip)
@@ -567,10 +575,9 @@ private struct DriverBookingRequestCard: View {
     let onDecline: () -> Void
     let onAccept: () -> Void
     
-    @State private var isPulsingBorder = false
 
     private var fareText: String {
-        "₹\\(Int(booking.estimatedFare.rounded()))"
+        booking.estimatedFare.formatted(.currency(code: "INR").precision(.fractionLength(0)))
     }
 
     private var routeText: String {
@@ -588,44 +595,43 @@ private struct DriverBookingRequestCard: View {
             HStack {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Color.red)
+                        .fill(AppTheme.accent)
                         .frame(width: 8, height: 8)
-                        .opacity(isPulsingBorder ? 0.3 : 1)
-                    Text("URGENT DISPATCH CALL")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Color(red: 1, green: 0.32, blue: 0.43))
+                    Text("New transport request")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(AppTheme.accentText)
                 }
                 .padding(.vertical, 4)
                 .padding(.horizontal, 8)
-                .background(Color.red.opacity(0.1))
+                .background(AppTheme.accent.opacity(0.08))
                 .clipShape(Capsule())
                 
                 Spacer()
                 
                 Text(booking.ambulanceTier)
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundColor(.white)
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(AppTheme.accentText)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Color.red.opacity(0.22), in: Capsule())
+                    .background(AppTheme.accent.opacity(0.08), in: Capsule())
             }
 
-            Rectangle().fill(Color.white.opacity(0.11)).frame(height: 1)
+            Divider()
             
             HStack(spacing: 12) {
                 Image(systemName: "heart.text.square.fill")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Color(red: 1, green: 0.32, blue: 0.43))
+                    .foregroundStyle(AppTheme.accentText)
                     .frame(width: 48, height: 48)
-                    .background(Color.red.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
+                    .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(booking.ambulanceTier)
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                     Text(booking.patientName.map { "Patient: \($0)" } ?? "Patient request")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white.opacity(0.76))
+                        .foregroundColor(.secondary)
                 }
 
                 Spacer()
@@ -634,24 +640,24 @@ private struct DriverBookingRequestCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 7) {
                     Image(systemName: "location.fill").foregroundStyle(.blue)
-                    Text("PICKUP").foregroundStyle(.white.opacity(0.6))
+                    Text("PICKUP").foregroundStyle(.secondary)
                     Spacer()
-                    Text(routeText).foregroundStyle(.white.opacity(0.7))
+                    Text(routeText).foregroundStyle(.secondary)
                 }
                 .font(.system(size: 11, weight: .bold))
                 Text(booking.pickupTitle)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
                 HStack(spacing: 7) {
                     Image(systemName: "cross.case.fill").foregroundStyle(.red)
                     Text("RECEIVING HOSPITAL")
                 }
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.secondary)
                 Text(booking.dropOffTitle)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
             }
 
@@ -659,10 +665,10 @@ private struct DriverBookingRequestCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(.secondary)
                     Text(booking.addOns.joined(separator: " • "))
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(.secondary)
                         .lineLimit(2)
                 }
             }
@@ -670,24 +676,23 @@ private struct DriverBookingRequestCard: View {
             HStack {
                 Text("Estimated fare")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Text(fareText)
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .foregroundStyle(Color(red: 0, green: 0.78, blue: 0.58))
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(AppTheme.successText)
             }
             .padding(.top, 12)
-            .overlay(alignment: .top) { Color.white.opacity(0.11).frame(height: 1) }
+            .overlay(alignment: .top) { Divider() }
 
             HStack(spacing: 12) {
                 Button(action: onDecline) {
                     Text("Dismiss")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white.opacity(0.8))
+                        .foregroundColor(.primary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
-                        .background(Color.white.opacity(0.09))
-                        .clipShape(RoundedRectangle(cornerRadius: 17))
+                        .background(AppTheme.inset, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .disabled(isAccepting)
@@ -700,39 +705,25 @@ private struct DriverBookingRequestCard: View {
                         } else {
                             Image(systemName: "checkmark.circle.fill")
                         }
-                        Text(isAccepting ? "Accepting" : "Accept Dispatch")
+                        Text(isAccepting ? "Accepting…" : "Accept request")
                     }
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(red: 0, green: 0.76, blue: 0.54), Color(red: 0, green: 0.55, blue: 0.52)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 17))
-                    .shadow(color: Color.green.opacity(0.18), radius: 8, y: 4)
+                    .background(AppTheme.success)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .disabled(isAccepting)
             }
         }
         .padding(20)
-        .background(Color(red: 0.06, green: 0.10, blue: 0.19))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.red.opacity(isPulsingBorder ? 0.9 : 0.42), lineWidth: 2)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(AppTheme.border, lineWidth: 1)
         )
-        .shadow(color: Color.red.opacity(0.13), radius: 18, y: 8)
-        .onAppear {
-            withAnimation(Animation.easeInOut(duration: 1).repeatForever(autoreverses: true)) {
-                isPulsingBorder = true
-            }
-        }
     }
 }
 
@@ -762,13 +753,12 @@ private struct DriverSectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
-                .font(.system(size: 20, weight: .bold))
+                .font(.headline)
             content
         }
         .padding(18)
-        .background(Color.appSecondarySystemGroupedBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(AppTheme.border))
     }
 }
 

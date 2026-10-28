@@ -288,7 +288,7 @@ struct RideBookingView: View {
                                 }
                             }
                         )
-                        .frame(height: min(isSearchingDestination || !completions.isEmpty ? 480 : 365, max(240, geometry.size.height * 0.64)))
+                        .frame(height: min(isSearchingDestination || !completions.isEmpty ? 480 : 395, max(240, geometry.size.height * 0.64)))
                     }
                 }
                 .frame(maxWidth: 640)
@@ -406,7 +406,7 @@ struct RideBookingView: View {
             }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
-        .environment(\.colorScheme, socketService.activeBooking == nil ? colorScheme : .dark)
+        .environment(\.colorScheme, colorScheme)
         .onMapCameraChange(frequency: .continuous) { _ in
             guard isChoosingOnMap, dropOffQuery != "Locating..." else { return }
             dropOffQuery = "Locating..."
@@ -416,7 +416,7 @@ struct RideBookingView: View {
             guard isChoosingOnMap else { return }
             reverseGeocode(coordinate: context.region.center)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: .top)
     }
 
     private var overlayControls: some View {
@@ -432,7 +432,7 @@ struct RideBookingView: View {
                         Text(socketService.activeBooking == nil ? "RESQ" : (socketService.activeBooking?.status == "searching" ? "Finding a driver" : "Your ambulance"))
                             .font(.headline)
                             .lineLimit(1)
-                        Text("Emergency transport")
+                        Text("Patient transport")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -457,8 +457,9 @@ struct RideBookingView: View {
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(.primary)
             .padding(10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-            .shadow(color: .black.opacity(0.08), radius: 12, y: 5)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppTheme.border))
+            .shadow(color: .black.opacity(0.04), radius: 10, y: 4)
             .padding(.top, 10)
             Spacer(minLength: 8)
             HStack {
@@ -839,10 +840,10 @@ struct AmbulanceSelectionSheetView: View {
                 .accessibilityLabel("Back to destination")
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Choose your care")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                    Text("Select the support your patient needs")
-                        .font(.system(size: 12, weight: .medium))
+                    Text("Select an ambulance")
+                        .font(.title2.weight(.semibold))
+                    Text("Compare care options and estimated fares")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -857,17 +858,16 @@ struct AmbulanceSelectionSheetView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "mappin.and.ellipse")
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(AppTheme.accent)
                                 .frame(width: 38, height: 38)
-                                .background(Color.red.opacity(0.1), in: Circle())
+                                .background(AppTheme.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("DESTINATION")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .tracking(0.8)
+                                Text("Destination")
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Text(dropOff.title)
                                     .font(.system(size: 14, weight: .semibold))
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                                 if let route {
                                     Text(String(format: "%.1f km · %d min route", route.distance / 1000, max(1, Int(ceil(route.expectedTravelTime / 60)))))
                                         .font(.system(size: 12, weight: .medium))
@@ -877,39 +877,37 @@ struct AmbulanceSelectionSheetView: View {
                             Spacer()
                         }
                         .padding(12)
-                        .background(Color.red.opacity(0.055))
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.red.opacity(0.12)))
+                        .background(AppTheme.inset.opacity(0.65))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
                         .padding(.horizontal, 20)
                     }
 
                     HStack {
                         Text("Ambulance type")
-                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .font(.headline)
                         Spacer()
-                        Text("Swipe to compare")
+                        Text("4 options")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, -10)
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(AmbulanceTier.allCases, id: \.self) { tier in
-                                Button {
-                                        withAnimation(.snappy) {
-                                            selectedTier = tier
-                                            selectedAddons.removeAll()
-                                            removedIncludedEquipment.removeAll()
-                                        }
-                                } label: {
-                                    TierCardView(tier: tier, isSelected: selectedTier == tier)
-                                    }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("\(tier.rawValue), \(tier.fullName), \(formatINR(tier.basePrice))")
-                                .accessibilityAddTraits(selectedTier == tier ? .isSelected : [])
+                    VStack(spacing: 10) {
+                        ForEach(AmbulanceTier.allCases, id: \.self) { tier in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    selectedTier = tier
+                                    selectedAddons.removeAll()
+                                    removedIncludedEquipment.removeAll()
+                                }
+                            } label: {
+                                TierCardView(tier: tier, isSelected: selectedTier == tier)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(tier.rawValue), \(tier.fullName), \(formatINR(tier.basePrice))")
+                            .accessibilityAddTraits(selectedTier == tier ? .isSelected : [])
                         }
                     }
                     .padding(.horizontal, 20)
@@ -917,7 +915,7 @@ struct AmbulanceSelectionSheetView: View {
                     // 2. Included Facilities
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Included Facilities")
+                            Text("Included equipment")
                                 .font(.headline)
                             Spacer()
                             Text("Customize included care")
@@ -959,7 +957,7 @@ struct AmbulanceSelectionSheetView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.category)
                                 .font(.subheadline)
-                                .foregroundColor(.red)
+                                .foregroundColor(.secondary)
                                 .fontWeight(.semibold)
                             ForEach(group.addons) { addon in
                                 AddonRow(addon: addon, isSelected: selectedAddons.contains(addon)) {
@@ -984,18 +982,18 @@ struct AmbulanceSelectionSheetView: View {
             VStack(spacing: 12) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Estimated Fare")
-                            .font(.system(size: 14, weight: .bold))
+                        Text("Estimated total")
+                            .font(.subheadline)
                             .foregroundColor(.secondary)
                         Text(formatINR(totalFare))
-                            .font(.system(size: 26, weight: .heavy, design: .rounded))
+                            .font(.title2.weight(.semibold))
                             .foregroundColor(.primary)
                             .contentTransition(.numericText())
                     }
                     
                     Spacer()
                     
-                    Text("Fare estimate before dispatch")
+                    Text("Final fare may vary")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -1003,18 +1001,19 @@ struct AmbulanceSelectionSheetView: View {
                 Button(action: bookAmbulance) {
                     HStack(spacing: 10) {
                         if isBooking { ProgressView().tint(.white) }
-                        Text(isBooking ? "Booking..." : "Book Now")
+                        Text(isBooking ? "Requesting ambulance…" : "Request ambulance")
+                        Spacer()
                         Image(systemName: "arrow.right")
                     }
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(.headline)
                     .foregroundColor(.white)
+                    .padding(.horizontal, 18)
                     .frame(maxWidth: .infinity)
                     .frame(height: 56)
                     .background(
-                        LinearGradient(colors: canBook ? [Color(red: 1, green: 0.12, blue: 0.36), Color.red] : [Color.gray.opacity(0.35)], startPoint: .leading, endPoint: .trailing),
-                        in: RoundedRectangle(cornerRadius: 18)
+                        canBook ? AppTheme.accent : Color.gray.opacity(0.35),
+                        in: RoundedRectangle(cornerRadius: 14)
                     )
-                    .shadow(color: canBook ? Color.red.opacity(0.23) : .clear, radius: 12, y: 5)
                 }
                 .disabled(!canBook)
             }
@@ -1023,7 +1022,7 @@ struct AmbulanceSelectionSheetView: View {
             .background(
                 Rectangle()
                     .fill(Color.appSystemBackground)
-                    .shadow(color: Color.black.opacity(0.08), radius: 15, y: -5)
+                    .overlay(alignment: .top) { Divider() }
             )
             .animation(.snappy, value: totalFare)
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -1117,62 +1116,38 @@ struct TierCardView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: iconName)
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(isSelected ? .red : .primary.opacity(0.7))
-                    .frame(width: 44, height: 44)
-                    .background(isSelected ? Color.red.opacity(0.12) : Color.gray.opacity(0.1))
-                    .clipShape(Circle())
-                
-                Spacer()
-                
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: iconName)
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(isSelected ? AppTheme.accent : .secondary)
+                .frame(width: 46, height: 46)
+                .background(isSelected ? AppTheme.accent.opacity(0.08) : AppTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(tier.rawValue).font(.headline)
+                    Spacer(minLength: 6)
+                    Text(formatINR(tier.basePrice)).font(.subheadline.weight(.semibold))
+                }
+                Text(tier.fullName).font(.subheadline).foregroundStyle(.secondary)
                 if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(.red)
-                        .transition(.scale.combined(with: .opacity))
+                    Text(tier.description)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 3)
                 }
             }
-            
-            Spacer()
-            
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tier.rawValue)
-                    .font(.title2.weight(.heavy))
-                    .foregroundColor(isSelected ? .red : .primary)
-                
-                Text(tier.fullName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(isSelected ? .red.opacity(0.8) : .secondary)
-            }
-            
-            Text(tier.description)
-                .font(.footnote)
-                .foregroundColor(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 20))
+                .foregroundStyle(isSelected ? AppTheme.accent : Color.secondary.opacity(0.4))
                 .padding(.top, 2)
-            
-            Spacer()
-            
-            Text("Base: \(formatINR(tier.basePrice))")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundColor(.primary)
         }
+        .foregroundStyle(.primary)
         .padding(16)
-        .frame(width: 205)
-        .frame(minHeight: 245)
-        .background(Color.appSecondarySystemGroupedBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(isSelected ? Color.red : Color.black.opacity(0.05), lineWidth: isSelected ? 2 : 1)
-        )
-        .shadow(color: isSelected ? Color.red.opacity(0.2) : Color.black.opacity(0.05), radius: 15, y: 8)
-        .scaleEffect(isSelected ? 1.02 : 1.0)
-        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isSelected)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isSelected ? AppTheme.accent.opacity(0.025) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(isSelected ? AppTheme.accent : AppTheme.border, lineWidth: isSelected ? 1.5 : 1))
     }
 }
 

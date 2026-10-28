@@ -1,19 +1,41 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum AppTheme {
-    static let accent = Color(red: 1, green: 0.12, blue: 0.32)
+    static let accent = Color(red: 0.80, green: 0.16, blue: 0.23)
     static let navy = Color(red: 0.06, green: 0.10, blue: 0.19)
-    static let success = Color(red: 0, green: 0.65, blue: 0.47)
+    static let success = Color(red: 0.08, green: 0.52, blue: 0.39)
+    // Text/icon accents brighten in dark mode; filled buttons keep a white-safe tone.
+    #if canImport(UIKit)
+    static let accentText = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0.43, blue: 0.48, alpha: 1)
+            : UIColor(red: 0.80, green: 0.16, blue: 0.23, alpha: 1)
+    })
+    static let successText = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.26, green: 0.80, blue: 0.63, alpha: 1)
+            : UIColor(red: 0.08, green: 0.52, blue: 0.39, alpha: 1)
+    })
+    #else
+    static let accentText = accent
+    static let successText = success
+    #endif
+    static let border = Color.primary.opacity(0.09)
+    static let surface = Color.appSystemBackground
+    static let inset = Color.appSecondarySystemBackground
     static var primaryGradient: LinearGradient {
-        LinearGradient(colors: [accent, Color(red: 0.91, green: 0.02, blue: 0.12)], startPoint: .leading, endPoint: .trailing)
+        LinearGradient(colors: [accent, accent], startPoint: .leading, endPoint: .trailing)
     }
-    static let cornerRadius: CGFloat = 22
+    static let cornerRadius: CGFloat = 16
 
     static var background: LinearGradient {
         LinearGradient(
             colors: [
                 Color.appSystemGroupedBackground,
-                Color.red.opacity(0.045),
+                Color.appSystemGroupedBackground,
                 Color.appSystemBackground
             ],
             startPoint: .topLeading,
@@ -111,12 +133,12 @@ struct AppEmptyStateView: View {
 extension View {
     func appCard() -> some View {
         self
-            .background(.regularMaterial)
+            .background(AppTheme.surface)
             .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.055), lineWidth: 1)
             }
-            .shadow(color: .black.opacity(0.045), radius: 16, y: 7)
+            .shadow(color: .black.opacity(0.025), radius: 8, y: 3)
     }
 }

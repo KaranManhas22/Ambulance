@@ -29,5 +29,9 @@ struct RootView: View {
                 }
             }
         }
+        .task(id: authManager.isAuthenticated) {
+            guard authManager.isAuthenticated else { return }
+            ActivityNotificationService.shared.requestPermissionIfNeeded()
+        }
     }
 }

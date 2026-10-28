@@ -3,13 +3,14 @@ import SwiftUI
 struct LoginScreen: View {
     let initialErrorMessage: String?
 
+    @Environment(\.openURL) private var openURL
     @State private var email = ""
     @State private var password = ""
-    @State private var isPulsing = false
     @State private var isLoggingIn = false
     @State private var isPasswordVisible = false
     @State private var errorMessage = ""
     @State private var showingRolePopup = false
+    @State private var selectedRegistrationRole: RegistrationRole?
     @State private var navigateToDriverRegistration = false
     @State private var navigateToUserRegistration = false
 
@@ -22,6 +23,11 @@ struct LoginScreen: View {
     private enum Field: Hashable {
         case email
         case password
+    }
+
+    private enum RegistrationRole {
+        case patient
+        case driver
     }
 
     private var trimmedEmail: String {
@@ -43,13 +49,13 @@ struct LoginScreen: View {
                 trustIcon
                     .padding(.bottom, 24)
 
-                Text("Welcome back")
-                    .font(.system(size: 34, weight: .bold))
+                Text("Care starts here.")
+                    .font(.largeTitle.weight(.semibold))
                     .foregroundColor(.primary)
                     .padding(.bottom, 8)
 
-                Text("Enter your credentials to access\nyour account.")
-                    .font(.system(size: 18, weight: .medium))
+                Text("Sign in to arrange transport and manage your journeys.")
+                    .font(.body)
                     .foregroundColor(.secondary)
                     .padding(.bottom, 32)
 
@@ -63,8 +69,6 @@ struct LoginScreen: View {
 
                     loginButton
                 }
-                .padding(18)
-                .appCard()
 
                 signUpPrompt
                     .padding(.top, 28)
@@ -91,43 +95,44 @@ struct LoginScreen: View {
                 errorMessage = initialErrorMessage
             }
 
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
         }
         .onTapGesture {
             focusedField = nil
         }
-        .confirmationDialog("Choose your account type", isPresented: $showingRolePopup, titleVisibility: .visible) {
-            Button("I am a Driver") {
-                navigateToDriverRegistration = true
+        .sheet(isPresented: $showingRolePopup, onDismiss: {
+            switch selectedRegistrationRole {
+            case .patient: navigateToUserRegistration = true
+            case .driver: navigateToDriverRegistration = true
+            case .none: break
             }
-
-            Button("I need a Ride") {
-                navigateToUserRegistration = true
-            }
-
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("Select how you want to use the app to continue registration.")
+            selectedRegistrationRole = nil
+        }) {
+            RegistrationRoleSheet(
+                onPatient: {
+                    selectedRegistrationRole = .patient
+                    showingRolePopup = false
+                },
+                onDriver: {
+                    selectedRegistrationRole = .driver
+                    showingRolePopup = false
+                }
+            )
+            .presentationDetents([.height(385)])
+            .presentationDragIndicator(.visible)
         }
     }
 
     private var trustIcon: some View {
-        ZStack {
-            Circle()
-                .fill(Color.red.opacity(isPulsing ? 0.08 : 0.15))
-                .frame(width: 84, height: 84)
-                .scaleEffect(isPulsing ? 1.05 : 0.95)
-
-            Circle()
-                .fill(Color.red.opacity(0.12))
-                .frame(width: 64, height: 64)
-
-            Image(systemName: "cross.case.fill")
-                .font(.system(size: 28))
-                .foregroundColor(.red)
-                .scaleEffect(isPulsing ? 1.03 : 0.97)
+        HStack(spacing: 12) {
+            Image(systemName: "waveform.path.ecg")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("RESQ").font(.title3.weight(.semibold)).tracking(1)
+                Text("Patient transport").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -155,17 +160,33 @@ struct LoginScreen: View {
     }
 
     private var errorView: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundColor(.red)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.red)
 
-            Text(errorMessage)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(errorMessage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            Spacer()
+                Spacer()
+            }
+
+            if errorMessage.localizedCaseInsensitiveContains("reach") ||
+                errorMessage.localizedCaseInsensitiveContains("connection") ||
+                errorMessage.localizedCaseInsensitiveContains("time") {
+                Button {
+                    openURL(AppConfiguration.serviceURL.appendingPathComponent("health"))
+                } label: {
+                    Label("Check service in Safari", systemImage: "safari")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppTheme.accentText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the RESQ health endpoint in Safari")
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity)
@@ -192,8 +213,7 @@ struct LoginScreen: View {
             .frame(maxWidth: .infinity)
             .frame(height: 56)
             .background(isFormValid ? AppTheme.accent : Color.appSystemGray4)
-            .clipShape(Capsule())
-            .shadow(color: isFormValid ? AppTheme.accent.opacity(0.22) : .clear, radius: 12, y: 6)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
         .disabled(!isFormValid || isLoggingIn)
         .buttonStyle(ScaleButtonStyle())
@@ -211,7 +231,7 @@ struct LoginScreen: View {
                 showingRolePopup = true
             }
             .font(.system(size: 15, weight: .bold))
-            .foregroundColor(.blue)
+            .foregroundColor(AppTheme.accentText)
 
             Spacer()
         }
@@ -247,6 +267,55 @@ struct LoginScreen: View {
     }
 }
 
+struct RegistrationRoleSheet: View {
+    let onPatient: () -> Void
+    let onDriver: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Create an account")
+                .font(.title2.weight(.semibold))
+                .padding(.top, 18)
+            Text("Choose how you’ll use RESQ.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            roleButton("I need an ambulance", subtitle: "Book care and follow your trip", icon: "cross.case", action: onPatient)
+            roleButton("I’m an ambulance driver", subtitle: "Receive requests and manage trips", icon: "steeringwheel", action: onDriver)
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.surface.ignoresSafeArea())
+    }
+
+    private func roleButton(_ title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(AppTheme.accentText)
+                    .frame(width: 44, height: 44)
+                    .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary)
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.inset.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct LoginInputRow: View {
     let icon: String
     let placeholder: String
@@ -257,22 +326,23 @@ private struct LoginInputRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundColor(isFocused ? .red : Color.appSystemGray3)
+                .foregroundColor(isFocused ? AppTheme.accentText : .secondary)
                 .frame(width: 24)
 
-            TextField(placeholder, text: $text)
+            TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.secondary))
                 .font(.system(size: 16, weight: .semibold))
+                .textContentType(.username)
                 .appKeyboardType(keyboard)
                 .appTextInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         }
         .frame(height: 56)
         .padding(.horizontal, 16)
-        .background(Color.appSystemGray6)
+        .background(AppTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isFocused ? Color.red.opacity(0.8) : Color.clear, lineWidth: 1.5)
+                .stroke(isFocused ? AppTheme.accent : AppTheme.border, lineWidth: 1)
         }
     }
 }
@@ -287,17 +357,18 @@ private struct LoginSecureInputRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundColor(isFocused ? .red : Color.appSystemGray3)
+                .foregroundColor(isFocused ? AppTheme.accentText : .secondary)
                 .frame(width: 24)
 
             Group {
                 if isVisible {
-                    TextField(placeholder, text: $text)
+                    TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.secondary))
                 } else {
-                    SecureField(placeholder, text: $text)
+                    SecureField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.secondary))
                 }
             }
             .font(.system(size: 16, weight: .semibold))
+            .textContentType(.password)
             .appTextInputAutocapitalization(.never)
             .autocorrectionDisabled()
 
@@ -313,11 +384,11 @@ private struct LoginSecureInputRow: View {
         }
         .frame(height: 56)
         .padding(.horizontal, 16)
-        .background(Color.appSystemGray6)
+        .background(AppTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isFocused ? Color.red.opacity(0.8) : Color.clear, lineWidth: 1.5)
+                .stroke(isFocused ? AppTheme.accent : AppTheme.border, lineWidth: 1)
         }
     }
 }

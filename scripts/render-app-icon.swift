@@ -10,13 +10,11 @@ let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 
                         bytesPerRow: size * 4, space: colorSpace,
                         bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
 let gradient = CGGradient(colorsSpace: colorSpace, colors: [
-    CGColor(red: 1, green: 0.12, blue: 0.36, alpha: 1),
-    CGColor(red: 0.86, green: 0.02, blue: 0.15, alpha: 1)
+    CGColor(red: 0.80, green: 0.16, blue: 0.23, alpha: 1),
+    CGColor(red: 0.68, green: 0.10, blue: 0.17, alpha: 1)
 ] as CFArray, locations: [0, 1])!
 context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: size),
                            end: CGPoint(x: size, y: 0), options: [])
-context.setFillColor(CGColor(gray: 1, alpha: 0.08))
-context.fillEllipse(in: CGRect(x: 130, y: 130, width: 764, height: 764))
 context.move(to: CGPoint(x: 207, y: 510))
 for point in [CGPoint(x: 350, y: 510), CGPoint(x: 411, y: 664),
               CGPoint(x: 499, y: 337), CGPoint(x: 578, y: 584),

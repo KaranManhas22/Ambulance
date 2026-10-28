@@ -24,14 +24,8 @@ struct PatientDestinationPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Capsule()
-                .fill(Color.secondary.opacity(0.2))
-                .frame(width: 42, height: 5)
-                .padding(.top, 12)
-                .padding(.bottom, 15)
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 17) {
+            ScrollView(showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 18) {
                     header
                     routeFields
 
@@ -63,13 +57,14 @@ struct PatientDestinationPanel: View {
                         } label: {
                             Label("Choose destination on map", systemImage: "mappin.and.ellipse")
                                 .font(.subheadline.weight(.semibold))
-                                .frame(minHeight: 32)
+                                .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(AppTheme.accent)
+                        .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 22)
+                .padding(.top, 24)
                 .padding(.bottom, 8)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -81,14 +76,16 @@ struct PatientDestinationPanel: View {
             } label: {
                 HStack(spacing: 10) {
                     if isResolving { ProgressView().tint(.white) }
-                    Text(isChoosingOnMap ? "Use this destination" : "Choose ambulance")
+                    Text(isChoosingOnMap ? "Confirm destination" : "Continue to ambulance")
+                    Spacer()
                     Image(systemName: "arrow.right")
                 }
                 .font(.headline)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
+                .padding(.horizontal, 18)
                 .frame(minHeight: 54)
-                .background(AppTheme.primaryGradient, in: RoundedRectangle(cornerRadius: 18))
+                .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
                 .opacity(canContinue ? 1 : 0.45)
             }
             .buttonStyle(.plain)
@@ -97,9 +94,12 @@ struct PatientDestinationPanel: View {
             .padding(.top, 10)
             .padding(.bottom, 12)
         }
-        .background(Color.appSystemBackground)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30))
-        .shadow(color: .black.opacity(0.09), radius: 18, y: -5)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                .fill(AppTheme.surface)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .shadow(color: .black.opacity(0.06), radius: 16, y: -4)
         .onChange(of: isFocused) { _, value in onFocusChanged(value) }
         .onChange(of: selectedDestination) { _, destination in
             if destination != nil { isFocused = false }
@@ -111,30 +111,22 @@ struct PatientDestinationPanel: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: isChoosingOnMap ? "mappin.and.ellipse" : "location.north.fill")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(AppTheme.accent)
-                .frame(width: 44, height: 44)
-                .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isChoosingOnMap ? "Place your destination" : "Where do you need help?")
-                    .font(.title3.weight(.bold))
-                Text(isChoosingOnMap ? "Move the map beneath the pin" : "Choose a hospital or destination")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(isChoosingOnMap ? "Set your destination" : "Arrange your ambulance")
+                .font(.title2.weight(.semibold))
+                .tracking(-0.5)
+            Text(isChoosingOnMap ? "Move the map to position the pin." : "Start with your pickup and destination.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var routeFields: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                locationIcon("location.fill", color: .blue)
+                locationIcon("circle.inset.filled", color: .secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("PICKUP LOCATION").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Pickup location").font(.caption).foregroundStyle(.secondary)
                     Text(pickupTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -142,9 +134,9 @@ struct PatientDestinationPanel: View {
             .padding(14)
             Divider().padding(.leading, 60)
             HStack(spacing: 12) {
-                locationIcon("building.2.crop.circle.fill", color: AppTheme.accent)
+                locationIcon("mappin", color: AppTheme.accent)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("DESTINATION").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Destination").font(.caption).foregroundStyle(.secondary)
                     TextField("Search a hospital or address", text: Binding(get: { query }, set: onQueryChanged))
                         .font(.subheadline.weight(.semibold))
                         .focused($isFocused)
@@ -170,8 +162,8 @@ struct PatientDestinationPanel: View {
             .padding(.trailing, 8)
             .padding(.vertical, 12)
         }
-        .background(Color.appSecondarySystemBackground.opacity(0.7), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.primary.opacity(0.06)))
+        .background(AppTheme.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
     }
 
     private var searchResults: some View {
@@ -204,7 +196,6 @@ struct PatientDestinationPanel: View {
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(color)
             .frame(width: 34, height: 34)
-            .background(color.opacity(0.1), in: Circle())
             .accessibilityHidden(true)
     }
 }

@@ -7,14 +7,14 @@ struct SearchingMapPin: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.red.opacity(isExpanded ? 0.08 : 0.7), lineWidth: 3)
+                .stroke(AppTheme.accent.opacity(isExpanded ? 0.08 : 0.7), lineWidth: 2)
                 .frame(width: 42, height: 42)
                 .scaleEffect(isExpanded ? 2.4 : 0.8)
             Circle()
-                .fill(.red)
+                .fill(AppTheme.accent)
                 .frame(width: 23, height: 23)
                 .overlay(Circle().stroke(.white, lineWidth: 4))
-                .shadow(color: .red.opacity(0.5), radius: 9)
+                .shadow(color: .black.opacity(0.12), radius: 4)
         }
         .frame(width: 88, height: 88)
         .onAppear {
@@ -28,12 +28,12 @@ struct SearchingMapPin: View {
 }
 
 private enum TrackingPalette {
-    static let background = Color(red: 0.105, green: 0.115, blue: 0.14)
-    static let inset = Color(red: 0.065, green: 0.073, blue: 0.09)
-    static let line = Color.white.opacity(0.11)
-    static let muted = Color(red: 0.64, green: 0.67, blue: 0.73)
-    static let red = Color(red: 1.0, green: 0.16, blue: 0.31)
-    static let green = Color(red: 0.0, green: 0.75, blue: 0.55)
+    static let background = AppTheme.surface
+    static let inset = AppTheme.inset.opacity(0.65)
+    static let line = AppTheme.border
+    static let muted = Color.secondary
+    static let red = AppTheme.accentText
+    static let green = AppTheme.successText
 }
 
 struct EmergencyTrackingPanel: View {
@@ -53,13 +53,7 @@ struct EmergencyTrackingPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Capsule()
-                .fill(isFinished ? Color.gray.opacity(0.3) : Color.white.opacity(0.16))
-                .frame(width: 46, height: 5)
-                .padding(.top, 12)
-                .padding(.bottom, 19)
-
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 17) {
                     if !isConnected && !isFinished {
                         Label("Reconnecting for live updates…", systemImage: "wifi.exclamationmark")
@@ -78,30 +72,29 @@ struct EmergencyTrackingPanel: View {
                     }
                 }
                 .padding(.horizontal, 22)
+                .padding(.top, 24)
                 .padding(.bottom, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity)
-        .background(isFinished ? Color.appSystemBackground : TrackingPalette.background)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34))
-        .overlay(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34)
-                .stroke(isFinished ? Color.black.opacity(0.05) : TrackingPalette.line, lineWidth: 1)
-                .allowsHitTesting(false)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                .fill(TrackingPalette.background)
+                .ignoresSafeArea(edges: .bottom)
         }
-        .foregroundStyle(isFinished ? Color.primary : .white)
+        .foregroundStyle(Color.primary)
     }
 
     private var searchingContent: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Contacting drivers")
-                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                    Text("Finding your ambulance")
+                        .font(.title2.weight(.semibold))
                         .minimumScaleFactor(0.8)
                         .lineLimit(1)
-                    Text("Your \(booking.ambulanceTier) request is open. We’ll update this screen as soon as a driver accepts.")
+                    Text("Your \(booking.ambulanceTier) request has been sent. We’ll let you know when a driver accepts.")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(TrackingPalette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -133,10 +126,10 @@ struct EmergencyTrackingPanel: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(elapsedText(at: context.date))
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Color.orange.opacity(0.11), in: Capsule())
+                        .background(AppTheme.inset, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityLabel("Time since request \(elapsedText(at: context.date))")
                 }
             }
@@ -147,11 +140,11 @@ struct EmergencyTrackingPanel: View {
 
             Button(action: onCancel) {
                 Text(isCancelling ? "Cancelling request…" : "Cancel request")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 58)
-                    .background(TrackingPalette.inset, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(TrackingPalette.line, lineWidth: 1))
+                    .frame(height: 50)
+                    .background(TrackingPalette.background, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(TrackingPalette.line, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(isCancelling)
@@ -163,7 +156,7 @@ struct EmergencyTrackingPanel: View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(statusHeading)
-                    .font(.system(size: 26, weight: .heavy, design: .rounded))
+                    .font(.title2.weight(.semibold))
                     .minimumScaleFactor(0.72)
                     .lineLimit(2)
                 Spacer(minLength: 4)
@@ -197,27 +190,28 @@ struct EmergencyTrackingPanel: View {
                         .foregroundStyle(TrackingPalette.muted)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(TrackingPalette.green)
-                    .accessibilityLabel("Driver assigned")
+                Text(booking.ambulanceTier)
+                    .font(.caption.weight(.semibold))
+                    .padding(8)
+                    .background(AppTheme.inset, in: RoundedRectangle(cornerRadius: 8))
             }
             .padding(.top, 13)
             .overlay(alignment: .top) { TrackingPalette.line.frame(height: 1) }
 
             HStack(spacing: 10) {
                 if let phone = callablePhone {
-                    actionButton("Call", icon: "phone.fill", tint: .white) {
+                    actionButton("Call", icon: "phone", tint: .primary) {
                         if let url = URL(string: "tel:\(phone)") { openURL(url) }
                     }
-                    actionButton("Message", icon: "message.fill", tint: .white) {
+                    actionButton("Message", icon: "message", tint: .primary) {
                         if let url = URL(string: "sms:\(phone)") { openURL(url) }
                     }
                 } else {
-                    actionButton("Locate", icon: "location.fill", tint: .white, action: onRecenter)
+                    actionButton("Locate", icon: "location", tint: .primary, action: onRecenter)
                 }
 
                 ShareLink(item: shareText) {
-                    actionLabel("Share", icon: "square.and.arrow.up.fill", tint: .white)
+                    actionLabel("Share", icon: "square.and.arrow.up", tint: .primary)
                 }
                 .buttonStyle(.plain)
             }
@@ -245,8 +239,8 @@ struct EmergencyTrackingPanel: View {
                 .foregroundStyle(TrackingPalette.green)
                 .padding(.top, 6)
                 .accessibilityHidden(true)
-            Text("Patient safely delivered")
-                .font(.system(size: 26, weight: .heavy, design: .rounded))
+            Text("You’ve reached your destination")
+                .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
             Text("Your ambulance reached \(booking.dropOffTitle).")
                 .font(.system(size: 14, weight: .medium))
@@ -264,7 +258,7 @@ struct EmergencyTrackingPanel: View {
             .background(Color.appSecondarySystemBackground, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.primary.opacity(0.08)))
             Button(action: onDone) {
-                Text("Back to emergency home")
+                Text("Back to home")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -303,11 +297,18 @@ struct EmergencyTrackingPanel: View {
     }
 
     private func progressSegments(activeCount: Int) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             ForEach(0..<5, id: \.self) { index in
-                Capsule()
-                    .fill(index < activeCount ? (index < 2 ? TrackingPalette.green : Color.orange) : Color.white.opacity(0.10))
-                    .frame(height: 7)
+                VStack(alignment: .leading, spacing: 7) {
+                    Capsule()
+                        .fill(index < activeCount ? TrackingPalette.green : AppTheme.border)
+                        .frame(height: 3)
+                    Text(["Request", "Assigned", "Pickup", "Journey", "Arrived"][index])
+                        .font(.caption2)
+                        .foregroundStyle(index < activeCount ? Color.primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -329,8 +330,8 @@ struct EmergencyTrackingPanel: View {
         .foregroundStyle(tint)
         .frame(maxWidth: .infinity)
         .frame(height: 67)
-        .background(TrackingPalette.inset, in: RoundedRectangle(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).stroke(TrackingPalette.line, lineWidth: 1))
+        .background(TrackingPalette.inset, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(TrackingPalette.line, lineWidth: 1))
     }
 
     private var callablePhone: String? {

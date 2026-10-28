@@ -27,8 +27,14 @@ app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
+let databaseReady = false;
+
 app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'ok', service: 'ambulance-api' });
+  res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? 'ok' : 'degraded',
+    service: 'ambulance-api',
+    database: databaseReady ? 'connected' : 'disconnected'
+  });
 });
 
 // Make io accessible in routes
@@ -38,9 +44,23 @@ app.set('io', io);
 const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/ambulance-app';
 
-mongoose.connect(MONGODB_URI)
-  .then(() => console.log('✅ MongoDB Connected'))
-  .catch(err => console.error('❌ MongoDB Connection Error:', err));
+mongoose.connection.on('connected', () => {
+  databaseReady = true;
+  console.log('✅ MongoDB Connected');
+});
+mongoose.connection.on('disconnected', () => {
+  databaseReady = false;
+  console.error('❌ MongoDB Disconnected');
+});
+mongoose.connection.on('error', (err) => {
+  databaseReady = false;
+  console.error('❌ MongoDB Connection Error:', err.message);
+});
+
+mongoose.connect(MONGODB_URI, {
+  serverSelectionTimeoutMS: 8000,
+  connectTimeoutMS: 8000
+}).catch(err => console.error('❌ MongoDB Connection Error:', err.message));
 
 // Basic Route
 app.get('/', (req, res) => {

@@ -17,8 +17,8 @@ struct DriverNavigationView: View {
     @State private var route: MKRoute?
 
     private let navy = Color(red: 0.055, green: 0.085, blue: 0.16)
-    private let green = Color(red: 0, green: 0.75, blue: 0.56)
-    private let red = Color(red: 1, green: 0.13, blue: 0.29)
+    private let green = Color(red: 0.24, green: 0.78, blue: 0.62)
+    private let red = Color(red: 0.96, green: 0.45, blue: 0.49)
 
     private var trip: BookingRequest { socketService.activeBooking ?? booking }
     private var isHeadingToHospital: Bool { ["picked_up", "heading_to_hospital", "reached_hospital"].contains(trip.status) }
@@ -59,7 +59,7 @@ struct DriverNavigationView: View {
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
             .environment(\.colorScheme, .dark)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: .top)
 
             VStack(spacing: 12) {
                 HStack {
@@ -75,7 +75,7 @@ struct DriverNavigationView: View {
                     Spacer()
 
                     Text(isHeadingToHospital ? "TO HOSPITAL" : "TO PICKUP")
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .font(.system(size: 12, weight: .semibold))
                         .tracking(1)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
@@ -84,8 +84,8 @@ struct DriverNavigationView: View {
                 }
 
                 HStack(spacing: 15) {
-                    Image(systemName: "arrow.turn.up.right")
-                        .font(.system(size: 23, weight: .heavy))
+                    Image(systemName: "location.north.line")
+                        .font(.system(size: 23, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 62, height: 62)
                         .background(.blue, in: RoundedRectangle(cornerRadius: 17))
@@ -127,11 +127,6 @@ struct DriverNavigationView: View {
 
     private var bottomPanel: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Capsule()
-                .fill(Color.white.opacity(0.23))
-                .frame(width: 50, height: 5)
-                .frame(maxWidth: .infinity)
-
             HStack(spacing: 9) {
                 metric("SPEED", value: speed.map { String(format: "%.0f km/h", $0) } ?? "—", tint: green)
                 metric("DISTANCE", value: route.map { String(format: "%.1f km", $0.distance / 1000) } ?? "—", tint: .white)
@@ -169,16 +164,20 @@ struct DriverNavigationView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 55)
-                        .background(LinearGradient(colors: [green, Color(red: 0, green: 0.55, blue: 0.53)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 17))
+                        .background(AppTheme.success, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .disabled(isUpdating)
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 13)
+        .padding(.top, 20)
         .padding(.bottom, 14)
-        .background(navy, in: UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30))
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                .fill(navy)
+                .ignoresSafeArea(edges: .bottom)
+        }
         .foregroundStyle(.white)
     }
 
@@ -188,7 +187,7 @@ struct DriverNavigationView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(.white.opacity(0.56))
             Text(value)
-                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(tint)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)

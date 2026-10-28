@@ -66,10 +66,10 @@ struct UserRegistrationView: View {
 
     var body: some View {
         ZStack {
-            PatientRegistrationBackground()
+            AppPageBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     PatientRegistrationHeader(
                         completedFields: completedRequiredFields,
                         totalFields: 5,
@@ -132,13 +132,14 @@ struct UserRegistrationView: View {
                         PatientNotesField(text: $medicalNotes)
                     }
 
-                    Spacer(minLength: 118)
+                    Spacer(minLength: 24)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
             }
         }
-        .navigationTitle("Patient Registration")
+        .navigationTitle("Create patient account")
+        .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             PatientSubmitBar(
                 title: "Create Account",
@@ -202,21 +203,6 @@ struct UserRegistrationView: View {
     }
 }
 
-private struct PatientRegistrationBackground: View {
-    var body: some View {
-        LinearGradient(
-            colors: [
-                Color.red.opacity(0.10),
-                Color.white.opacity(0.95),
-                Color.gray.opacity(0.08)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .ignoresSafeArea()
-    }
-}
-
 private struct PatientRegistrationHeader: View {
     let completedFields: Int
     let totalFields: Int
@@ -230,35 +216,34 @@ private struct PatientRegistrationHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 14) {
-                Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 30, weight: .bold))
+                Image(systemName: "cross.case")
+                    .font(.system(size: 23, weight: .semibold))
                     .foregroundColor(.white)
-                    .frame(width: 58, height: 58)
-                    .background(Color.red)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frame(width: 52, height: 52)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Patient profile")
-                        .font(.system(size: 31, weight: .bold))
+                    Text("Your account")
+                        .font(.title2.weight(.semibold))
                         .foregroundColor(.primary)
 
-                    Text("Add the details responders need first.")
-                        .font(.system(size: 15, weight: .medium))
+                    Text("Save the details needed for faster booking.")
+                        .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Setup progress")
-                        .font(.system(size: 13, weight: .bold))
+                    Text("Required details")
+                        .font(.footnote.weight(.medium))
                         .foregroundColor(.secondary)
 
                     Spacer()
 
                     Text("\(completedFields)/\(totalFields)")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.red)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(AppTheme.accentText)
                 }
 
                 GeometryReader { proxy in
@@ -267,20 +252,19 @@ private struct PatientRegistrationHeader: View {
                             .fill(Color.gray.opacity(0.14))
 
                         Capsule()
-                            .fill(Color.red)
-                            .frame(width: max(8, proxy.size.width * progress))
+                            .fill(AppTheme.accent)
+                            .frame(width: proxy.size.width * progress)
                     }
                 }
-                .frame(height: 7)
+                .frame(height: 5)
 
                 Text(nextRequirement)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote)
                     .foregroundColor(.secondary)
             }
             .padding(14)
-            .background(Color.white.opacity(0.84))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.04), radius: 12, y: 5)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
         }
     }
 }
@@ -292,7 +276,7 @@ private struct PatientFormCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(.headline)
                 .foregroundColor(.primary)
 
             VStack(spacing: 12) {
@@ -300,13 +284,12 @@ private struct PatientFormCard<Content: View>: View {
             }
         }
         .padding(16)
-        .background(Color.white.opacity(0.90))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(AppTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.black.opacity(0.04), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(AppTheme.border, lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.04), radius: 14, y: 6)
     }
 }
 
@@ -333,16 +316,20 @@ private struct PatientInputRow: View {
                         .autocorrectionDisabled()
                 }
 
-                PatientStatusIcon(isComplete: isComplete, hasText: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    PatientStatusIcon(isComplete: isComplete, hasText: true)
+                }
             }
 
-            Text(message)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(messageColor)
-                .padding(.leading, 48)
+            if !isComplete && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundColor(messageColor)
+                    .padding(.leading, 48)
+            }
         }
         .padding(13)
-        .background(Color.gray.opacity(0.07))
+        .background(AppTheme.inset.opacity(0.55))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -351,13 +338,13 @@ private struct PatientInputRow: View {
     }
 
     private var messageColor: Color {
-        if isComplete { return .green }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .red
+        if isComplete { return AppTheme.successText }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : AppTheme.accentText
     }
 
     private var borderColor: Color {
-        if isComplete { return .green.opacity(0.35) }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .clear : .red.opacity(0.35)
+        if isComplete { return AppTheme.success.opacity(0.35) }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AppTheme.border : AppTheme.accent.opacity(0.35)
     }
 }
 
@@ -398,16 +385,20 @@ private struct PatientPasswordRow: View {
                 }
                 .buttonStyle(.plain)
 
-                PatientStatusIcon(isComplete: isComplete, hasText: !text.isEmpty)
+                if !text.isEmpty {
+                    PatientStatusIcon(isComplete: isComplete, hasText: true)
+                }
             }
 
-            Text(message)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(messageColor)
-                .padding(.leading, 48)
+            if !isComplete && !text.isEmpty {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundColor(messageColor)
+                    .padding(.leading, 48)
+            }
         }
         .padding(13)
-        .background(Color.gray.opacity(0.07))
+        .background(AppTheme.inset.opacity(0.55))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -416,13 +407,13 @@ private struct PatientPasswordRow: View {
     }
 
     private var messageColor: Color {
-        if isComplete { return .green }
-        return text.isEmpty ? .secondary : .red
+        if isComplete { return AppTheme.successText }
+        return text.isEmpty ? .secondary : AppTheme.accentText
     }
 
     private var borderColor: Color {
-        if isComplete { return .green.opacity(0.35) }
-        return text.isEmpty ? .clear : .red.opacity(0.35)
+        if isComplete { return AppTheme.success.opacity(0.35) }
+        return text.isEmpty ? AppTheme.border : AppTheme.accent.opacity(0.35)
     }
 }
 
@@ -432,10 +423,9 @@ private struct PatientFieldIcon: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 15, weight: .bold))
-            .foregroundColor(.red)
+            .foregroundColor(AppTheme.accentText)
             .frame(width: 36, height: 36)
-            .background(Color.red.opacity(0.10))
-            .clipShape(Circle())
+            .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -456,8 +446,8 @@ private struct PatientStatusIcon: View {
     }
 
     private var statusColor: Color {
-        if isComplete { return .green }
-        return hasText ? .red : .gray.opacity(0.35)
+        if isComplete { return AppTheme.successText }
+        return hasText ? AppTheme.accentText : .gray.opacity(0.35)
     }
 }
 
@@ -476,10 +466,10 @@ private struct PatientBloodGroupSelector: View {
 
                 Text(selectedBloodGroup)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.red)
+                    .foregroundColor(AppTheme.accentText)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(Color.red.opacity(0.10))
+                    .background(AppTheme.accent.opacity(0.08))
                     .clipShape(Capsule())
             }
 
@@ -495,7 +485,7 @@ private struct PatientBloodGroupSelector: View {
                             .foregroundColor(selectedBloodGroup == group ? .white : .primary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(selectedBloodGroup == group ? Color.red : Color.gray.opacity(0.07))
+                            .background(selectedBloodGroup == group ? AppTheme.accent : AppTheme.inset)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -531,7 +521,7 @@ private struct PatientNotesField: View {
                 .frame(minHeight: 106)
                 .padding(10)
                 .scrollContentBackground(.hidden)
-                .background(Color.gray.opacity(0.07))
+                .background(AppTheme.inset)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
@@ -558,7 +548,7 @@ private struct PatientSubmitBar: View {
         VStack(spacing: 10) {
             Text(supportingText)
                 .font(.system(size: 12, weight: .bold))
-                .foregroundColor(isEnabled ? .green : .secondary)
+                .foregroundColor(isEnabled ? AppTheme.successText : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: action) {
@@ -576,12 +566,10 @@ private struct PatientSubmitBar: View {
                             .font(.system(size: 18, weight: .bold))
                     }
                 }
-                .foregroundColor(.white)
+                .foregroundColor(isEnabled ? .white : .secondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 56)
-                .background(isEnabled ? Color.red : Color.gray.opacity(0.42))
-                .clipShape(Capsule())
-                .shadow(color: isEnabled ? Color.red.opacity(0.22) : .clear, radius: 12, y: 6)
+                .background(isEnabled ? AppTheme.accent : AppTheme.inset, in: RoundedRectangle(cornerRadius: 14))
             }
             .disabled(!isEnabled || isSubmitting)
             .buttonStyle(.plain)
@@ -590,7 +578,8 @@ private struct PatientSubmitBar: View {
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 10)
-        .background(.regularMaterial)
+        .background(AppTheme.surface)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

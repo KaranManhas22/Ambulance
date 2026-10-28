@@ -14,7 +14,27 @@ struct DebugDesignPreview: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if screen == "care" {
+            if screen == "login" {
+                NavigationStack { LoginScreen() }
+            } else if screen == "role-selection" {
+                RegistrationRoleSheet(onPatient: {}, onDriver: {})
+                    .allowsHitTesting(false)
+            } else if screen == "patient-registration" {
+                NavigationStack { UserRegistrationView() }
+                    .allowsHitTesting(false)
+            } else if screen == "driver-registration" {
+                NavigationStack { DriverRegistrationView() }
+                    .allowsHitTesting(false)
+            } else if screen == "driver-home" {
+                DriverHomeScreen()
+                    .allowsHitTesting(false)
+            } else if screen == "driver-online" {
+                DriverHomeScreen(previewOnline: true)
+                    .allowsHitTesting(false)
+            } else if screen == "driver" {
+                DriverNavigationView(booking: sampleBooking, speed: nil, isUpdating: false,
+                                     errorMessage: nil, onDismissError: {}, onClose: {}, onAdvance: { _ in })
+            } else if screen == "care" {
                 AmbulanceSelectionSheetView(
                     dropOff: DropOffLocation(title: "Sacred Heart Hospital", coordinate: destination),
                     route: nil, pickupCoordinate: pickup, pickupTitle: "Wali Road, Jalandhar",
@@ -38,7 +58,7 @@ struct DebugDesignPreview: View {
                             onFocusChanged: { _ in }, onChooseMap: {}, onConfirm: {},
                             onContinue: {}, onLocationHelp: {}
                         )
-                        .frame(height: min(365, geometry.size.height * 0.64))
+                        .frame(height: min(395, geometry.size.height * 0.64))
                     } else {
                         EmergencyTrackingPanel(
                             booking: sampleBooking, isConnected: true,
@@ -53,7 +73,7 @@ struct DebugDesignPreview: View {
                     Label("RESQ · Design preview", systemImage: "waveform.path.ecg")
                         .font(.headline)
                         .padding(14)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                         .padding(.top, 8)
                 }
             }
