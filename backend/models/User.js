@@ -5,7 +5,7 @@ const userSchema = new mongoose.Schema({
   fullName: { type: String, required: true },
   email: { type: String, required: true, unique: true },
   phoneNumber: { type: String, required: true },
-  password: { type: String, required: true }, // Add password since no Firebase Auth
+  password: { type: String, required: true, select: false }, // Add password since no Firebase Auth
   emergencyContact: { type: String, default: '' },
   bloodGroup: { type: String, default: '' },
   medicalNotes: { type: String, default: '' },

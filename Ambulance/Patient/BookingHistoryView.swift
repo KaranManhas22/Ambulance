@@ -84,7 +84,7 @@ private struct BookingHistoryCard: View {
             HStack {
                 Label(booking.formattedCreatedAt, systemImage: "calendar")
                 Spacer()
-                Text("₹\(Int(booking.estimatedFare.rounded()))").fontWeight(.bold)
+                Text(Double(booking.displayFarePaise) / 100, format: .currency(code: "INR").precision(.fractionLength(0))).fontWeight(.bold)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }
             .font(.system(size: 13, weight: .semibold))
@@ -172,9 +172,21 @@ struct BookingDetailView: View {
             Label("Booking Summary", systemImage: "doc.text.fill").font(.headline)
             detailRow("Ambulance", booking.ambulanceTier, "cross.case.fill", AppTheme.accent)
             detailRow("Requested", booking.formattedCreatedAt, "calendar", .orange)
-            detailRow("Estimated fare", "₹\(Int(booking.estimatedFare.rounded()))", "indianrupeesign", .green)
-            if !booking.addOns.isEmpty {
-                detailRow("Add-ons", booking.addOns.joined(separator: ", "), "plus.circle.fill", .purple)
+            detailRow(booking.invoice == nil ? "Maximum payable" : "Final fare", (Double(booking.invoice?.patientPayablePaise ?? booking.displayFarePaise) / 100).formatted(.currency(code: "INR").precision(.fractionLength(0))), "indianrupeesign", .green)
+            if let facilities = booking.requestedFacilities, !facilities.isEmpty {
+                detailRow("Requested facilities", facilities.map(\.displayName).joined(separator: ", "), "plus.circle.fill", .purple)
+            }
+            if booking.invoice != nil {
+                NavigationLink {
+                    FinalInvoiceView(bookingId: booking.id)
+                } label: {
+                    Label("View final invoice", systemImage: "doc.text.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTheme.navy)
             }
         }
         .padding(18).appCard()

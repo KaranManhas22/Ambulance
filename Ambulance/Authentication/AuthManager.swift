@@ -15,6 +15,7 @@ struct AuthResponse: Codable {
     let email: String
     let role: String
     let token: String
+    let verificationStatus: String?
 }
 
 @MainActor
@@ -45,6 +46,7 @@ final class AuthManager: ObservableObject {
         NetworkManager.shared.authToken = authData.token
         UserDefaults.standard.set(authData.role, forKey: "userRole")
         UserDefaults.standard.set(authData._id, forKey: "userId")
+        UserDefaults.standard.set(authData.verificationStatus, forKey: "driverVerificationStatus")
         
         self.isAuthenticated = true
         self.currentRole = LoginRole(rawValue: authData.role) ?? .patient
@@ -58,6 +60,7 @@ final class AuthManager: ObservableObject {
         NetworkManager.shared.authToken = nil
         UserDefaults.standard.removeObject(forKey: "userRole")
         UserDefaults.standard.removeObject(forKey: "userId")
+        UserDefaults.standard.removeObject(forKey: "driverVerificationStatus")
         
         currentRole = .none
         isAuthenticated = false

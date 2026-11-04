@@ -16,6 +16,22 @@ private func formatINR(_ amount: Double) -> String {
     indianRupeeFormatter.string(from: NSNumber(value: amount)) ?? "₹\(Int(amount.rounded()))"
 }
 
+private func formatPaise(_ paise: Int) -> String {
+    formatINR(Double(paise) / 100)
+}
+
+private func facilityCode(for name: String) -> String {
+    switch name.lowercased() {
+    case "oxygen": return "oxygen"
+    case "trained attendant": return "trained_attendant"
+    case "paramedic": return "paramedic"
+    case "ventilator": return "ventilator"
+    case "cardiac monitor": return "cardiac_monitor"
+    case "wheelchair support": return "wheelchair_support"
+    default: return "other_approved_equipment"
+    }
+}
+
 // MARK: - Data Models
 enum AmbulanceTier: String, CaseIterable {
     case bls = "BLS"
@@ -41,41 +57,22 @@ enum AmbulanceTier: String, CaseIterable {
         }
     }
     
-    var basePrice: Double {
-        switch self {
-        case .bls: return 1500
-        case .als: return 3500
-        case .icu: return 7000
-        case .neonatal: return 6000
-        }
-    }
-    
     var includedEquipment: [String] {
         switch self {
-        case .bls: return ["Oxygen Cylinder", "Stretcher", "First Aid Kit", "BP Monitor", "SpO₂ Monitor"]
-        case .als: return ["Cardiac Monitor", "Defibrillator", "Ventilator", "Oxygen Cylinder", "Emergency Medicines"]
-        case .icu: return ["Advanced Ventilator", "Multi-Parameter Monitor", "Defibrillator", "Syringe Pumps", "ICU Bed"]
-        case .neonatal: return ["Infant Incubator", "Pediatric Ventilator", "Neonatal Monitor", "Temperature Control"]
-        }
-    }
-
-    func includedEquipmentCredit(for item: String) -> Double {
-        switch item {
-        case "First Aid Kit", "BP Monitor", "SpO₂ Monitor", "Emergency Medicines": return 100
-        case "Oxygen Cylinder", "Stretcher", "Cardiac Monitor", "Neonatal Monitor", "Temperature Control": return 250
-        case "Defibrillator", "Syringe Pumps", "Infant Incubator": return 400
-        case "Ventilator", "Advanced Ventilator", "Multi-Parameter Monitor", "ICU Bed", "Pediatric Ventilator": return 600
-        default: return 100
+        case .bls: return ["Oxygen", "Wheelchair support", "Trained attendant"]
+        case .als: return ["Oxygen", "Paramedic", "Cardiac monitor", "Ventilator"]
+        case .icu: return ["Paramedic", "Ventilator", "Cardiac monitor", "Oxygen"]
+        case .neonatal: return ["Paramedic", "Oxygen", "Cardiac monitor", "Other approved equipment"]
         }
     }
 }
 
 struct EquipmentAddon: Identifiable, Hashable {
     let id = UUID()
+    let facilityCode: String
     let name: String
     let icon: String
     let category: String
-    let price: Double
 }
 
 struct DropOffLocation: Identifiable {
@@ -795,18 +792,22 @@ struct AmbulanceSelectionSheetView: View {
     let onBookingCreated: (String) -> Void
     
     @State private var selectedTier: AmbulanceTier = .bls
+    @State private var selectedProviderType: ProviderType = .privateAmbulance
     @State private var selectedAddons: Set<EquipmentAddon> = []
     @State private var removedIncludedEquipment: Set<String> = []
     @State private var isBooking = false
+    @State private var isRequestingQuote = false
+    @State private var currentQuote: FareQuote?
     @State private var bookingAlert: BookingAlert?
     
     let availableAddons = [
-        EquipmentAddon(name: "ECG Monitor", icon: "waveform.path.ecg", category: "Monitoring", price: 500),
-        EquipmentAddon(name: "Blood Glucose Monitor", icon: "drop.fill", category: "Monitoring", price: 200),
-        EquipmentAddon(name: "BiPAP/CPAP", icon: "lungs.fill", category: "Respiratory", price: 1200),
-        EquipmentAddon(name: "Nebulizer", icon: "wind", category: "Respiratory", price: 300),
-        EquipmentAddon(name: "Trauma Kit", icon: "cross.case.fill", category: "Emergency", price: 800),
-        EquipmentAddon(name: "Spine Board", icon: "figure.walk", category: "Emergency", price: 600)
+        EquipmentAddon(facilityCode: "oxygen", name: "Oxygen", icon: "wind", category: "Respiratory"),
+        EquipmentAddon(facilityCode: "ventilator", name: "Ventilator", icon: "lungs.fill", category: "Respiratory"),
+        EquipmentAddon(facilityCode: "cardiac_monitor", name: "Cardiac monitor", icon: "waveform.path.ecg", category: "Monitoring"),
+        EquipmentAddon(facilityCode: "trained_attendant", name: "Trained attendant", icon: "person.badge.shield.checkmark", category: "Medical staff"),
+        EquipmentAddon(facilityCode: "paramedic", name: "Paramedic", icon: "cross.case.fill", category: "Medical staff"),
+        EquipmentAddon(facilityCode: "wheelchair_support", name: "Wheelchair support", icon: "figure.roll", category: "Mobility"),
+        EquipmentAddon(facilityCode: "other_approved_equipment", name: "Other approved equipment", icon: "shippingbox.fill", category: "Specialized")
     ]
 
     private var groupedAddons: [(category: String, addons: [EquipmentAddon])] {
@@ -815,15 +816,15 @@ struct AmbulanceSelectionSheetView: View {
             .sorted { $0.category < $1.category }
     }
     
-    var totalFare: Double {
-        let removedEquipmentCredit = removedIncludedEquipment.reduce(0) { total, item in
-            total + selectedTier.includedEquipmentCredit(for: item)
-        }
-        return max(0, selectedTier.basePrice - removedEquipmentCredit) + selectedAddons.reduce(0) { $0 + $1.price }
+    private var requestedFacilityCodes: [String] {
+        let suggested = selectedTier.includedEquipment
+            .filter { !removedIncludedEquipment.contains($0) }
+            .map { facilityCode(for: $0) }
+        return Array(Set(suggested + selectedAddons.map(\.facilityCode))).sorted()
     }
 
     private var canBook: Bool {
-        dropOff != nil && !isBooking
+        dropOff != nil && !isBooking && !isRequestingQuote
     }
     
     var body: some View {
@@ -883,6 +884,34 @@ struct AmbulanceSelectionSheetView: View {
                         .padding(.horizontal, 20)
                     }
 
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Verified provider type")
+                                .font(.headline)
+                            Spacer()
+                            Label("RESQ verified", systemImage: "checkmark.seal.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.successText)
+                        }
+                        Picker("Provider type", selection: $selectedProviderType) {
+                            ForEach(ProviderType.allCases) { provider in
+                                Text(provider.title).tag(provider)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .onChange(of: selectedProviderType) { _, provider in
+                            if provider == .medicalTransport { selectedTier = .bls }
+                            currentQuote = nil
+                        }
+                        Text(selectedProviderType.detail)
+                            .font(.footnote)
+                            .foregroundStyle(selectedProviderType == .medicalTransport ? AppTheme.accentText : .secondary)
+                    }
+                    .padding(16)
+                    .background(AppTheme.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.border))
+                    .padding(.horizontal, 20)
+
                     HStack {
                         Text("Ambulance type")
                             .font(.headline)
@@ -901,12 +930,15 @@ struct AmbulanceSelectionSheetView: View {
                                     selectedTier = tier
                                     selectedAddons.removeAll()
                                     removedIncludedEquipment.removeAll()
+                                    currentQuote = nil
                                 }
                             } label: {
                                 TierCardView(tier: tier, isSelected: selectedTier == tier)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(tier.rawValue), \(tier.fullName), \(formatINR(tier.basePrice))")
+                            .disabled(selectedProviderType == .medicalTransport && tier != .bls)
+                            .opacity(selectedProviderType == .medicalTransport && tier != .bls ? 0.45 : 1)
+                            .accessibilityLabel("\(tier.rawValue), \(tier.fullName)")
                             .accessibilityAddTraits(selectedTier == tier ? .isSelected : [])
                         }
                     }
@@ -932,7 +964,6 @@ struct AmbulanceSelectionSheetView: View {
                             ForEach(selectedTier.includedEquipment, id: \.self) { item in
                                 IncludedFacilityChip(
                                     title: item,
-                                    credit: selectedTier.includedEquipmentCredit(for: item),
                                     isIncluded: !removedIncludedEquipment.contains(item)
                                 ) {
                                     withAnimation(.snappy) {
@@ -941,6 +972,7 @@ struct AmbulanceSelectionSheetView: View {
                                         } else {
                                             removedIncludedEquipment.insert(item)
                                         }
+                                        currentQuote = nil
                                     }
                                 }
                             }
@@ -967,6 +999,7 @@ struct AmbulanceSelectionSheetView: View {
                                         } else {
                                             selectedAddons.insert(addon)
                                         }
+                                        currentQuote = nil
                                     }
                                 }
                             }
@@ -980,28 +1013,20 @@ struct AmbulanceSelectionSheetView: View {
             
             // Bottom Booking Bar
             VStack(spacing: 12) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Estimated total")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        Text(formatINR(totalFare))
-                            .font(.title2.weight(.semibold))
-                            .foregroundColor(.primary)
-                            .contentTransition(.numericText())
-                    }
-                    
-                    Spacer()
-                    
-                    Text("Final fare may vary")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                if let currentQuote {
+                    FareQuoteSummaryView(quote: currentQuote)
                 }
 
-                Button(action: bookAmbulance) {
+                Button {
+                    if currentQuote == nil {
+                        requestQuote()
+                    } else {
+                        confirmQuotedBooking()
+                    }
+                } label: {
                     HStack(spacing: 10) {
-                        if isBooking { ProgressView().tint(.white) }
-                        Text(isBooking ? "Requesting ambulance…" : "Request ambulance")
+                        if isBooking || isRequestingQuote { ProgressView().tint(.white) }
+                        Text(buttonTitle)
                         Spacer()
                         Image(systemName: "arrow.right")
                     }
@@ -1024,7 +1049,7 @@ struct AmbulanceSelectionSheetView: View {
                     .fill(Color.appSystemBackground)
                     .overlay(alignment: .top) { Divider() }
             )
-            .animation(.snappy, value: totalFare)
+            .animation(.snappy, value: currentQuote?.quoteId)
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .interactiveDismissDisabled(isBooking)
@@ -1041,8 +1066,15 @@ struct AmbulanceSelectionSheetView: View {
         }
     }
 
-    private func bookAmbulance() {
-        guard !isBooking else { return }
+    private var buttonTitle: String {
+        if isRequestingQuote { return "Calculating secure quote…" }
+        if isBooking { return "Confirming request…" }
+        if let quote = currentQuote, quote.expiresAt <= Date() { return "Quote expired · Refresh" }
+        return currentQuote == nil ? "Review itemized fare" : "Confirm ambulance request"
+    }
+
+    private func requestQuote() {
+        guard !isRequestingQuote else { return }
         guard let dropOff else {
             bookingAlert = BookingAlert(
                 title: "Choose destination",
@@ -1061,11 +1093,11 @@ struct AmbulanceSelectionSheetView: View {
             return
         }
 
-        isBooking = true
+        isRequestingQuote = true
 
         Task {
             do {
-                let booking = try await BookingManager.shared.createBooking(
+                let quote = try await BookingManager.shared.createFareQuote(
                     pickupTitle: pickupTitle,
                     pickupLatitude: pickupCoordinate.latitude,
                     pickupLongitude: pickupCoordinate.longitude,
@@ -1073,23 +1105,48 @@ struct AmbulanceSelectionSheetView: View {
                     dropOffLatitude: dropOff.coordinate.latitude,
                     dropOffLongitude: dropOff.coordinate.longitude,
                     ambulanceTier: selectedTier.rawValue,
-                    includedEquipment: selectedTier.includedEquipment.filter { !removedIncludedEquipment.contains($0) },
-                    removedIncludedEquipment: Array(removedIncludedEquipment).sorted(),
-                    addOns: selectedAddons.map(\.name).sorted(),
-                    estimatedFare: totalFare,
-                    routeDistanceMeters: route?.distance,
-                    expectedTravelTimeSeconds: route?.expectedTravelTime
+                    providerType: selectedProviderType,
+                    requestedFacilities: requestedFacilityCodes
                 )
 
                 await MainActor.run {
+                    isRequestingQuote = false
+                    currentQuote = quote
+                }
+            } catch {
+                await MainActor.run {
+                    isRequestingQuote = false
+                    bookingAlert = BookingAlert(
+                        title: "Quote unavailable",
+                        message: error.localizedDescription,
+                        isSuccess: false
+                    )
+                }
+            }
+        }
+    }
+
+    private func confirmQuotedBooking() {
+        guard let quote = currentQuote else { requestQuote(); return }
+        guard quote.expiresAt > Date() else {
+            currentQuote = nil
+            requestQuote()
+            return
+        }
+        guard !isBooking else { return }
+        isBooking = true
+        Task {
+            do {
+                let booking = try await BookingManager.shared.confirmBooking(quoteId: quote.quoteId)
+                await MainActor.run {
                     isBooking = false
-                    // Set the active booking so overlays can update immediately
                     SocketService.shared.setActiveBooking(booking)
                     onBookingCreated(booking.id)
                 }
             } catch {
                 await MainActor.run {
                     isBooking = false
+                    currentQuote = nil
                     bookingAlert = BookingAlert(
                         title: "Booking failed",
                         message: error.localizedDescription,
@@ -1098,6 +1155,62 @@ struct AmbulanceSelectionSheetView: View {
                 }
             }
         }
+    }
+}
+
+private struct FareQuoteSummaryView: View {
+    let quote: FareQuote
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Backend quote · Policy v\(quote.pricingPolicyVersion)", systemImage: "checkmark.shield.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.successText)
+                Spacer()
+                TimelineView<PeriodicTimelineSchedule, Text>(.periodic(from: Date(), by: 1.0)) { context in
+                    let seconds = max(0, Int(quote.expiresAt.timeIntervalSince(context.date)))
+                    Text(seconds > 0 ? "\(seconds / 60):\(String(format: "%02d", seconds % 60))" : "Expired")
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .foregroundColor(seconds > 60 ? .secondary : .red)
+                }
+            }
+            fareRow("Base fare", quote.baseFarePaise)
+            fareRow(String(format: "Distance · %.1f km", quote.distanceMeters / 1000), quote.distanceFarePaise)
+            fareRow("Requested facilities", quote.facilityFarePaise)
+            if quote.nightChargePaise > 0 { fareRow("Night charge", quote.nightChargePaise) }
+            Divider()
+            fareRow("Estimated gross fare", quote.grossFarePaise, emphasized: true)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Maximum payable")
+                        .font(.caption.weight(.semibold))
+                    Text("Necessary care is never removed to meet the cap.")
+                        .font(.caption2)
+                }
+                Spacer()
+                Text(formatPaise(quote.patientPayablePaise)).font(.title3.weight(.bold))
+            }
+            .foregroundStyle(AppTheme.accentText)
+            .padding(10)
+            .background(AppTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            if quote.subsidyPaise > 0 {
+                Label("Verified assistance covers \(formatPaise(quote.subsidyPaise)).", systemImage: "heart.circle.fill")
+                    .font(.caption).foregroundStyle(AppTheme.successText)
+            }
+            Text("Used facilities are finalized at the provider’s approved rate. Waiting or documented toll conditions may apply.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func fareRow(_ title: String, _ amount: Int, emphasized: Bool = false) -> some View {
+        HStack {
+            Text(title).foregroundColor(emphasized ? .primary : .secondary)
+            Spacer()
+            Text(formatPaise(amount)).fontWeight(emphasized ? .bold : .medium)
+        }
+        .font(.subheadline)
     }
 }
 
@@ -1127,7 +1240,9 @@ struct TierCardView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(tier.rawValue).font(.headline)
                     Spacer(minLength: 6)
-                    Text(formatINR(tier.basePrice)).font(.subheadline.weight(.semibold))
+                    Text("Server priced")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.successText)
                 }
                 Text(tier.fullName).font(.subheadline).foregroundStyle(.secondary)
                 if isSelected {
@@ -1153,7 +1268,6 @@ struct TierCardView: View {
 
 struct IncludedFacilityChip: View {
     let title: String
-    let credit: Double
     let isIncluded: Bool
     let action: () -> Void
 
@@ -1169,11 +1283,9 @@ struct IncludedFacilityChip: View {
                     .foregroundColor(isIncluded ? .primary : .secondary)
                     .strikethrough(!isIncluded, color: .secondary.opacity(0.6))
 
-                if !isIncluded {
-                    Text("-\(formatINR(credit))")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundColor(.red)
-                }
+                Text(isIncluded ? "Requested" : "Not requested")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundColor(isIncluded ? AppTheme.successText : .secondary)
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 14)
@@ -1211,9 +1323,9 @@ struct AddonRow: View {
                 
                 Spacer()
                 
-                Text("+\(formatINR(addon.price))")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundColor(isSelected ? .primary : .secondary.opacity(0.7))
+                Text(isSelected ? "Requested" : "Add")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundColor(isSelected ? AppTheme.successText : .secondary)
                 
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22, weight: .medium))

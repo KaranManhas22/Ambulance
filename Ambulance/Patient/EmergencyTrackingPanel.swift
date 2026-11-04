@@ -247,10 +247,11 @@ struct EmergencyTrackingPanel: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             HStack {
-                Text("Estimated fare")
+                Text(booking.invoice == nil ? "Maximum payable" : "Final invoice")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(booking.estimatedFare, format: .currency(code: "INR").precision(.fractionLength(0)))
+                Text(Double(booking.invoice?.patientPayablePaise ?? booking.displayFarePaise) / 100,
+                     format: .currency(code: "INR").precision(.fractionLength(0)))
                     .fontWeight(.bold)
             }
             .font(.system(size: 15))

@@ -28,13 +28,19 @@ class NetworkManager {
     
     private let session: URLSession
     
-    // Store JWT token securely (UserDefaults for now, Keychain recommended for production)
+    // JWTs are device-bound and never persisted in UserDefaults.
     var authToken: String? {
-        get { UserDefaults.standard.string(forKey: "authToken") }
-        set { UserDefaults.standard.set(newValue, forKey: "authToken") }
+        get { KeychainStore.string(for: "authToken") }
+        set { KeychainStore.set(newValue, for: "authToken") }
     }
     
     private init() {
+        // One-time migration for users signed in by an older app build.
+        if KeychainStore.string(for: "authToken") == nil,
+           let legacyToken = UserDefaults.standard.string(forKey: "authToken") {
+            KeychainStore.set(legacyToken, for: "authToken")
+        }
+        UserDefaults.standard.removeObject(forKey: "authToken")
         let configuration = URLSessionConfiguration.default
         configuration.waitsForConnectivity = false
         configuration.allowsExpensiveNetworkAccess = true

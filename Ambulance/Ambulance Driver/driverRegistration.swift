@@ -56,6 +56,21 @@ struct DriverRegistrationView: View {
     @State private var experienceYears = 0
     @State private var vehicleRegistration = ""
     @State private var selectedCategory: AmbulanceCategory = .bls
+    @State private var selectedProviderType: ProviderType = .privateAmbulance
+    @State private var operatorName = ""
+    @State private var serviceRegion = "Jalandhar"
+    @State private var serviceState = "Punjab"
+    @State private var vehicleCategory = "Road ambulance"
+    @State private var vehicleDocumentURL = ""
+    @State private var insurancePolicyNumber = ""
+    @State private var insuranceProvider = ""
+    @State private var insuranceDocumentURL = ""
+    @State private var insuranceExpiresAt = Date().addingTimeInterval(365 * 24 * 60 * 60)
+    @State private var equipmentPhotoURL = ""
+    @State private var medicalStaffName = ""
+    @State private var medicalStaffRole = "Paramedic"
+    @State private var medicalStaffRegistration = ""
+    @State private var maximumServiceRadiusKm = 25
     @State private var selectedEquipment: Set<String> = []
     @State private var isPasswordVisible = false
     @State private var isSubmitting = false
@@ -111,7 +126,9 @@ struct DriverRegistrationView: View {
         !trimmedFullName.isEmpty &&
         !trimmedPhoneNumber.isEmpty &&
         !trimmedLicenseNumber.isEmpty &&
-        !trimmedVehicleRegistration.isEmpty
+        !trimmedVehicleRegistration.isEmpty &&
+        !operatorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !serviceRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var completedRequiredFields: Int {
@@ -199,8 +216,31 @@ struct DriverRegistrationView: View {
                     .padding(.vertical, 6)
                 }
 
+                DriverFormSection(title: "Provider", subtitle: "The verified operator responsible for this service") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Provider type")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("Provider type", selection: $selectedProviderType) {
+                            ForEach(ProviderType.allCases) { type in
+                                Text(type.title).tag(type)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(selectedProviderType.detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    DriverInputRow(icon: "building.2.fill", title: "Hospital / operator name", text: $operatorName, capitalization: .words)
+                    DriverInputRow(icon: "mappin.and.ellipse", title: "Service region", text: $serviceRegion, capitalization: .words)
+                    DriverInputRow(icon: "map.fill", title: "State", text: $serviceState, capitalization: .words)
+                }
+
                 DriverFormSection(title: "Ambulance", subtitle: "Vehicle and service type") {
                     DriverInputRow(icon: "car.side.fill", title: "Vehicle Registration Number", text: $vehicleRegistration, capitalization: .characters)
+                    DriverInputRow(icon: "box.truck.fill", title: "Vehicle category", text: $vehicleCategory, capitalization: .words)
+                    DriverInputRow(icon: "doc.fill", title: "Registration document URL", text: $vehicleDocumentURL, keyboard: .URL, capitalization: .never)
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Category")
@@ -221,9 +261,20 @@ struct DriverRegistrationView: View {
                         }
                     }
                     .padding(.top, 4)
+
+                    Stepper("Maximum service radius: \(maximumServiceRadiusKm) km", value: $maximumServiceRadiusKm, in: 1...500)
+                        .font(.subheadline.weight(.semibold))
+                }
+
+                DriverFormSection(title: "Insurance", subtitle: "Policy details used during verification") {
+                    DriverInputRow(icon: "number", title: "Policy number", text: $insurancePolicyNumber, capitalization: .characters)
+                    DriverInputRow(icon: "building.columns.fill", title: "Insurance provider", text: $insuranceProvider, capitalization: .words)
+                    DriverInputRow(icon: "doc.badge.checkmark", title: "Insurance document URL", text: $insuranceDocumentURL, keyboard: .URL, capitalization: .never)
+                    DatePicker("Policy expiry", selection: $insuranceExpiresAt, displayedComponents: .date)
                 }
 
                 DriverFormSection(title: "Equipment", subtitle: "Select what is available in your ambulance") {
+                    DriverInputRow(icon: "camera.fill", title: "Equipment photograph URL", text: $equipmentPhotoURL, keyboard: .URL, capitalization: .never)
                     ForEach(equipmentGroups, id: \.category) { group in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.category)
@@ -244,6 +295,12 @@ struct DriverRegistrationView: View {
                             }
                         }
                     }
+                }
+
+                DriverFormSection(title: "Medical staff", subtitle: "Optional staff member assigned to this vehicle") {
+                    DriverInputRow(icon: "person.text.rectangle", title: "Staff name", text: $medicalStaffName, capitalization: .words)
+                    DriverInputRow(icon: "stethoscope", title: "Role", text: $medicalStaffRole, capitalization: .words)
+                    DriverInputRow(icon: "checkmark.seal.fill", title: "Registration number", text: $medicalStaffRegistration, capitalization: .characters)
                 }
 
                 Spacer(minLength: 24)
@@ -292,8 +349,34 @@ struct DriverRegistrationView: View {
             licenseNumber: trimmedLicenseNumber,
             experienceYears: experienceYears,
             vehicleRegistration: trimmedVehicleRegistration,
-            category: selectedCategory.rawValue,
+            category: selectedCategory.shortTitle,
             equipment: selectedEquipment.sorted(),
+            providerType: selectedProviderType.rawValue,
+            operatorName: operatorName.trimmingCharacters(in: .whitespacesAndNewlines),
+            serviceRegion: DriverServiceRegion(
+                region: serviceRegion.trimmingCharacters(in: .whitespacesAndNewlines),
+                state: serviceState.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            vehicleCategory: vehicleCategory.trimmingCharacters(in: .whitespacesAndNewlines),
+            vehicleRegistrationDocumentUrls: nonEmptyURLs([vehicleDocumentURL]),
+            insurance: DriverInsurance(
+                policyNumber: insurancePolicyNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+                provider: insuranceProvider.trimmingCharacters(in: .whitespacesAndNewlines),
+                expiresAt: insuranceExpiresAt,
+                documentUrl: insuranceDocumentURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            equipmentPhotographUrls: nonEmptyURLs([equipmentPhotoURL]),
+            medicalStaffDetails: medicalStaffName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [
+                DriverMedicalStaff(
+                    fullName: medicalStaffName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    role: medicalStaffRole.trimmingCharacters(in: .whitespacesAndNewlines),
+                    registrationNumber: medicalStaffRegistration.trimmingCharacters(in: .whitespacesAndNewlines),
+                    documentUrl: ""
+                )
+            ],
+            availableFacilities: availableFacilityPayload(),
+            verificationStatus: "pending_verification",
+            maximumServiceRadiusKm: Double(maximumServiceRadiusKm),
             createdAt: Date()
         )
 
@@ -313,6 +396,30 @@ struct DriverRegistrationView: View {
                 }
             }
         }
+    }
+
+    private func nonEmptyURLs(_ values: [String]) -> [String] {
+        values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    private func availableFacilityPayload() -> [DriverAvailableFacility] {
+        let codes = Set(selectedEquipment.map { equipment in
+            switch equipment {
+            case "Oxygen Cylinder": return "oxygen"
+            case "Stretcher & Wheelchair": return "wheelchair_support"
+            case "Defibrillator (AED)", "ECG Monitor": return "cardiac_monitor"
+            case "Ventilator": return "ventilator"
+            default: return "other_approved_equipment"
+            }
+        })
+        return codes.map { code in
+            DriverAvailableFacility(
+                facilityCode: code,
+                available: true,
+                verified: false,
+                evidenceUrls: nonEmptyURLs([equipmentPhotoURL])
+            )
+        }.sorted { $0.facilityCode < $1.facilityCode }
     }
 
 }

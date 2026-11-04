@@ -1,416 +1,459 @@
 import SwiftUI
 
-struct AdminHomeScreen: View {
-    var body: some View {
-        TabView {
-            AdminDashboardView()
-                .tabItem {
-                    Label("Overview", systemImage: "rectangle.grid.2x2.fill")
-                }
+private struct AdminCount: Decodable, Identifiable {
+    let id: String
+    let count: Int
+    enum CodingKeys: String, CodingKey { case id = "_id", count }
+}
 
-            AdminPlaceholderView(
-                title: "Fleet",
-                subtitle: "Track ambulance availability and live vehicle status.",
-                icon: "map.fill"
-            )
-            .tabItem {
-                Label("Fleet", systemImage: "map.fill")
-            }
+private struct AdminFareTotals: Decodable {
+    let grossFarePaise: Int?
+    let patientPayablePaise: Int?
+    let subsidyPaise: Int?
+}
 
-            AdminPlaceholderView(
-                title: "Alerts",
-                subtitle: "Critical delays, cancellations, and dispatch exceptions.",
-                icon: "exclamationmark.triangle.fill"
-            )
-            .tabItem {
-                Label("Alerts", systemImage: "exclamationmark.triangle.fill")
-            }
-            .badge(3)
+private struct AdminAnalytics: Decodable {
+    let bookingStatuses: [AdminCount]
+    let fareTotals: AdminFareTotals
+    let driverStatuses: [AdminCount]
+}
 
-            AdminPlaceholderView(
-                title: "Dispatch",
-                subtitle: "Assign drivers and monitor active emergency requests.",
-                icon: "dot.radiowaves.left.and.right"
-            )
-            .tabItem {
-                Label("Dispatch", systemImage: "dot.radiowaves.left.and.right")
-            }
-        }
-        .tint(.red)
+private struct AdminDistanceBand: Codable, Identifiable {
+    var id: Double { upToKm }
+    let upToKm: Double
+    let perKmFarePaise: Int
+}
+
+private struct AdminFacilityMaximum: Codable, Identifiable {
+    var id: String { facilityCode }
+    let facilityCode: String
+    let displayName: String
+    let maximumPaise: Int
+    let chargeWhen: String
+    let reservationChargePaise: Int
+}
+
+private struct AdminPricingPolicy: Decodable, Identifiable {
+    let id: String
+    let region: String
+    let state: String
+    let ambulanceCategory: String
+    let baseFarePaise: Int
+    let perKmFarePaise: Int
+    let includedKm: Double
+    let distanceBands: [AdminDistanceBand]
+    let maximumPatientFarePaise: Int
+    let facilityMaximums: [AdminFacilityMaximum]
+    let capSettlementRule: String
+    let subsidyProgramCode: String
+    let policyVersion: Int
+    let active: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id = "_id", region, state, ambulanceCategory, baseFarePaise, perKmFarePaise
+        case includedKm, distanceBands, maximumPatientFarePaise, facilityMaximums
+        case capSettlementRule, subsidyProgramCode, policyVersion, active
     }
 }
 
-private struct AdminDashboardView: View {
-    private let stats = [
-        AdminStat(title: "Active", value: "12", caption: "Emergencies", icon: "cross.case.fill", color: .red),
-        AdminStat(title: "Available", value: "45", caption: "Ambulances", icon: "box.truck.fill", color: .green),
-        AdminStat(title: "Response", value: "8.2", caption: "Avg min", icon: "clock.fill", color: .blue),
-        AdminStat(title: "Online", value: "86", caption: "Drivers", icon: "person.2.fill", color: .orange)
-    ]
+private struct AdminDriver: Decodable, Identifiable {
+    let id: String
+    let fullName: String
+    let email: String
+    let operatorName: String?
+    let providerType: String?
+    let category: String
+    let verificationStatus: String?
+    let isOnline: Bool
+    let availableFacilities: [DriverAvailableFacility]?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "_id", fullName, email, operatorName, providerType, category
+        case verificationStatus, isOnline, availableFacilities
+    }
+}
+
+private struct AdminRateCardDriver: Decodable {
+    let id: String
+    let fullName: String
+    let operatorName: String?
+    enum CodingKeys: String, CodingKey { case id = "_id", fullName, operatorName }
+}
+
+private struct AdminRate: Decodable, Identifiable {
+    var id: String { facilityCode }
+    let facilityCode: String
+    let proposedRatePaise: Int
+}
+
+private struct AdminRateCard: Decodable, Identifiable {
+    let id: String
+    let driverId: AdminRateCardDriver
+    let ambulanceCategory: String
+    let facilityRates: [AdminRate]
+    enum CodingKeys: String, CodingKey { case id = "_id", driverId, ambulanceCategory, facilityRates }
+}
+
+private struct AdminDisputePatient: Decodable { let fullName: String? }
+private struct AdminDispute: Decodable, Identifiable {
+    let id: String
+    let patientId: AdminDisputePatient
+    let reasonCode: String
+    let details: String
+    let status: String
+    enum CodingKeys: String, CodingKey { case id = "_id", patientId, reasonCode, details, status }
+}
+
+private struct AdminAvailabilityResponse: Decodable { let isOnline: Bool }
+private struct AdminRateMutationResponse: Decodable { let status: String }
+private struct AdminDisputeMutationResponse: Decodable { let status: String }
+
+struct AdminHomeScreen: View {
+    @State private var showingLogoutAlert = false
+
+    var body: some View {
+        TabView {
+            AdminOverviewView().tabItem { Label("Overview", systemImage: "chart.bar.fill") }
+            AdminPricingView().tabItem { Label("Pricing", systemImage: "indianrupeesign.circle.fill") }
+            AdminVerificationView().tabItem { Label("Providers", systemImage: "checkmark.seal.fill") }
+            AdminDisputesView().tabItem { Label("Disputes", systemImage: "exclamationmark.bubble.fill") }
+        }
+        .tint(AppTheme.accent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Label("RESQ Admin", systemImage: "waveform.path.ecg").font(.headline)
+                Spacer()
+                Button("Log out", systemImage: "rectangle.portrait.and.arrow.right") { showingLogoutAlert = true }
+                    .font(.subheadline.weight(.semibold))
+            }
+            .padding(.horizontal, 18).padding(.vertical, 10).background(.bar)
+        }
+        .alert("Log out?", isPresented: $showingLogoutAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Log out", role: .destructive) { AuthManager.shared.signOut() }
+        }
+    }
+}
+
+private struct AdminOverviewView: View {
+    @State private var analytics: AdminAnalytics?
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
-                    AdminHeaderView()
+            ScrollView {
+                if let analytics {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Live operations").font(.largeTitle.bold())
+                        countGrid(analytics.bookingStatuses, title: "Bookings")
+                        countGrid(analytics.driverStatuses, title: "Provider verification")
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Finalized fares").font(.headline)
+                            adminMoneyRow("Gross fares", analytics.fareTotals.grossFarePaise ?? 0)
+                            adminMoneyRow("Patient payable", analytics.fareTotals.patientPayablePaise ?? 0)
+                            adminMoneyRow("Verified subsidy", analytics.fareTotals.subsidyPaise ?? 0)
+                        }.appCard()
+                    }.padding(20)
+                } else if let error {
+                    AppRetryView(title: "Analytics unavailable", message: error) { Task { await load() } }.padding(.top, 80)
+                } else {
+                    AppLoadingView(title: "Loading operations").padding(.top, 100)
+                }
+            }
+            .background(AppPageBackground()).task { await load() }.refreshable { await load() }
+        }
+    }
 
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                        ForEach(stats) { stat in
-                            AdminStatCard(stat: stat)
+    private func countGrid(_ counts: [AdminCount], title: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], spacing: 10) {
+                ForEach(counts) { item in
+                    VStack(alignment: .leading) {
+                        Text("\(item.count)").font(.title.bold())
+                        Text(item.id.replacingOccurrences(of: "_", with: " ").capitalized)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).appCard()
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        do {
+            let value: AdminAnalytics = try await NetworkManager.shared.request(path: "/admin/analytics")
+            await MainActor.run { analytics = value; error = nil }
+        } catch { await MainActor.run { self.error = error.localizedDescription } }
+    }
+}
+
+private struct AdminPricingView: View {
+    @State private var policies: [AdminPricingPolicy] = []
+    @State private var editingPolicy: AdminPricingPolicy?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(policies.filter(\.active)) { policy in
+                    Button { editingPolicy = policy } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                Text(policy.ambulanceCategory).font(.headline).foregroundStyle(.primary)
+                                Spacer(); Text("v\(policy.policyVersion)").font(.caption.bold())
+                            }
+                            Text("\(policy.region), \(policy.state) · includes \(policy.includedKm.formatted()) km")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Text("Base \(adminPaise(policy.baseFarePaise))")
+                                Spacer(); Text("Cap \(adminPaise(policy.maximumPatientFarePaise))")
+                            }.font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.accentText)
+                        }.padding(.vertical, 5)
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("Regional pricing")
+            .task { await load() }.refreshable { await load() }
+            .sheet(item: $editingPolicy) { policy in AdminPolicyEditor(policy: policy) { await load() } }
+        }
+    }
+
+    private func load() async {
+        do {
+            let value: [AdminPricingPolicy] = try await NetworkManager.shared.request(path: "/admin/pricing-policies")
+            await MainActor.run { policies = value; error = nil }
+        } catch { await MainActor.run { self.error = error.localizedDescription } }
+    }
+}
+
+private struct AdminPolicyEditor: View {
+    let policy: AdminPricingPolicy
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var baseFare: String
+    @State private var perKmFare: String
+    @State private var includedKm: String
+    @State private var maximumFare: String
+    @State private var bandLimit: String
+    @State private var capRule: String
+    @State private var subsidyCode: String
+    @State private var facilityRates: [String: String]
+    @State private var isSaving = false
+    @State private var error: String?
+
+    init(policy: AdminPricingPolicy, onSaved: @escaping () async -> Void) {
+        self.policy = policy; self.onSaved = onSaved
+        _baseFare = State(initialValue: String(policy.baseFarePaise / 100))
+        _perKmFare = State(initialValue: String(policy.perKmFarePaise / 100))
+        _includedKm = State(initialValue: String(policy.includedKm))
+        _maximumFare = State(initialValue: String(policy.maximumPatientFarePaise / 100))
+        _bandLimit = State(initialValue: String(policy.distanceBands.first?.upToKm ?? 15))
+        _capRule = State(initialValue: policy.capSettlementRule)
+        _subsidyCode = State(initialValue: policy.subsidyProgramCode)
+        _facilityRates = State(initialValue: Dictionary(uniqueKeysWithValues: policy.facilityMaximums.map { ($0.facilityCode, String($0.maximumPaise / 100)) }))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("\(policy.ambulanceCategory) · next policy version") {
+                    TextField("Base fare ₹", text: $baseFare).keyboardType(.numberPad)
+                    TextField("Per kilometre ₹", text: $perKmFare).keyboardType(.numberPad)
+                    TextField("Included kilometres", text: $includedKm).keyboardType(.decimalPad)
+                    TextField("First distance-band limit", text: $bandLimit).keyboardType(.decimalPad)
+                    TextField("Maximum patient fare ₹", text: $maximumFare).keyboardType(.numberPad)
+                }
+                Section("Cap settlement and assistance") {
+                    Picker("Rule", selection: $capRule) {
+                        Text("Provider accepts cap").tag("provider_accepts_cap")
+                        Text("Verified subsidy").tag("verified_subsidy")
+                        Text("Do not offer").tag("do_not_offer")
+                    }
+                    TextField("Subsidy program code", text: $subsidyCode)
+                }
+                Section("Facility maximums") {
+                    ForEach(policy.facilityMaximums) { facility in
+                        TextField("\(facility.displayName) ₹", text: Binding(
+                            get: { facilityRates[facility.facilityCode] ?? "" },
+                            set: { facilityRates[facility.facilityCode] = $0.filter(\.isNumber) }
+                        )).keyboardType(.numberPad)
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("Edit pricing policy").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(isSaving ? "Saving…" : "Publish") { save() }.disabled(isSaving) }
+            }
+        }
+    }
+
+    private func save() {
+        isSaving = true
+        Task {
+            do {
+                let facilities: [[String: Any]] = policy.facilityMaximums.map { facility in
+                    ["facilityCode": facility.facilityCode, "displayName": facility.displayName,
+                     "maximumPaise": (Int(facilityRates[facility.facilityCode] ?? "") ?? 0) * 100,
+                     "chargeWhen": facility.chargeWhen, "reservationChargePaise": facility.reservationChargePaise]
+                }
+                let body: [String: Any] = [
+                    "baseFarePaise": (Int(baseFare) ?? 0) * 100,
+                    "perKmFarePaise": (Int(perKmFare) ?? 0) * 100,
+                    "includedKm": Double(includedKm) ?? 0,
+                    "maximumPatientFarePaise": (Int(maximumFare) ?? 0) * 100,
+                    "distanceBands": [["upToKm": Double(bandLimit) ?? 0, "perKmFarePaise": (Int(perKmFare) ?? 0) * 100]],
+                    "facilityMaximums": facilities, "capSettlementRule": capRule, "subsidyProgramCode": subsidyCode
+                ]
+                let data = try JSONSerialization.data(withJSONObject: body)
+                let _: AdminPricingPolicy = try await NetworkManager.shared.request(path: "/admin/pricing-policies/\(policy.id)", method: "PUT", body: data)
+                await onSaved(); await MainActor.run { isSaving = false; dismiss() }
+            } catch { await MainActor.run { isSaving = false; self.error = error.localizedDescription } }
+        }
+    }
+}
+
+private struct AdminVerificationView: View {
+    @State private var drivers: [AdminDriver] = []
+    @State private var rateCards: [AdminRateCard] = []
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Provider verification") {
+                    ForEach(drivers) { driver in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(driver.fullName).font(.headline)
+                                    Text(driver.operatorName ?? driver.email).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text((driver.verificationStatus ?? "pending_verification").replacingOccurrences(of: "_", with: " ").capitalized)
+                                    .font(.caption.bold()).foregroundStyle(AppTheme.accentText)
+                            }
+                            Text("\(driver.providerType ?? "provider") · \(driver.category) · \(driver.availableFacilities?.count ?? 0) submitted facilities")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Approve") { updateDriver(driver, status: "approved") }.buttonStyle(.borderedProminent)
+                                Button("Suspend", role: .destructive) { updateDriver(driver, status: "suspended") }.buttonStyle(.bordered)
+                                Spacer()
+                                Toggle("Online", isOn: Binding(get: { driver.isOnline }, set: { setAvailability(driver, $0) }))
+                                    .labelsHidden().disabled(driver.verificationStatus != "approved")
+                            }
+                        }.padding(.vertical, 5)
+                    }
+                }
+                Section("Pending rate cards") {
+                    ForEach(rateCards) { card in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(card.driverId.operatorName ?? card.driverId.fullName).font(.headline)
+                            Text("\(card.ambulanceCategory) · \(card.facilityRates.count) facility rates").font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Approve") { reviewRateCard(card, approve: true) }.buttonStyle(.borderedProminent)
+                                Button("Reject", role: .destructive) { reviewRateCard(card, approve: false) }.buttonStyle(.bordered)
+                            }
+                        }.padding(.vertical, 5)
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("Verified providers").task { await load() }.refreshable { await load() }
+        }
+    }
+
+    private func load() async {
+        do {
+            async let driverRequest: [AdminDriver] = NetworkManager.shared.request(path: "/admin/drivers")
+            async let rateRequest: [AdminRateCard] = NetworkManager.shared.request(path: "/admin/rate-cards/pending")
+            let values = try await (driverRequest, rateRequest)
+            await MainActor.run { drivers = values.0; rateCards = values.1; error = nil }
+        } catch { await MainActor.run { self.error = error.localizedDescription } }
+    }
+
+    private func updateDriver(_ driver: AdminDriver, status: String) {
+        Task {
+            do {
+                let facilities = (driver.availableFacilities ?? []).map { ["facilityCode": $0.facilityCode, "verified": status == "approved"] as [String: Any] }
+                let data = try JSONSerialization.data(withJSONObject: ["verificationStatus": status, "facilities": facilities])
+                let _: AdminDriver = try await NetworkManager.shared.request(path: "/admin/drivers/\(driver.id)/verification", method: "PUT", body: data)
+                await load()
+            } catch { await MainActor.run { self.error = error.localizedDescription } }
+        }
+    }
+
+    private func setAvailability(_ driver: AdminDriver, _ online: Bool) {
+        Task {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: ["isOnline": online])
+                let _: AdminAvailabilityResponse = try await NetworkManager.shared.request(path: "/admin/drivers/\(driver.id)/availability", method: "PUT", body: data)
+                await load()
+            } catch { await MainActor.run { self.error = error.localizedDescription } }
+        }
+    }
+
+    private func reviewRateCard(_ card: AdminRateCard, approve: Bool) {
+        Task {
+            do {
+                let data = approve ? nil : try JSONSerialization.data(withJSONObject: ["reason": "Rates require revision by the provider."])
+                let _: AdminRateMutationResponse = try await NetworkManager.shared.request(path: "/admin/rate-cards/\(card.id)/\(approve ? "approve" : "reject")", method: "PUT", body: data)
+                await load()
+            } catch { await MainActor.run { self.error = error.localizedDescription } }
+        }
+    }
+}
+
+private struct AdminDisputesView: View {
+    @State private var disputes: [AdminDispute] = []
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(disputes) { dispute in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(dispute.patientId.fullName ?? "Patient").font(.headline)
+                        Text(dispute.reasonCode.replacingOccurrences(of: "_", with: " ").capitalized)
+                            .font(.caption.bold()).foregroundStyle(AppTheme.accentText)
+                        Text(dispute.details).font(.subheadline)
+                        HStack {
+                            Button("Resolve") { resolve(dispute, status: "resolved") }.buttonStyle(.borderedProminent)
+                            Button("Reject", role: .destructive) { resolve(dispute, status: "rejected") }.buttonStyle(.bordered)
                         }
-                    }
-
-                    DispatchPulseCard()
-
-                    AdminSection(title: "Fleet Readiness", actionTitle: "Manage") {
-                        VStack(spacing: 14) {
-                            AdminProgressRow(title: "BLS Units", value: "26 / 34", progress: 0.76, color: .green)
-                            AdminProgressRow(title: "ALS Units", value: "12 / 18", progress: 0.67, color: .blue)
-                            AdminProgressRow(title: "ICU Units", value: "7 / 11", progress: 0.64, color: .red)
-                        }
-                    }
-
-                    AdminSection(title: "Priority Incidents", actionTitle: "View All") {
-                        VStack(spacing: 12) {
-                            AdminIncidentRow(
-                                severity: "High",
-                                title: "ETA delayed",
-                                detail: "Amb-402 blocked near MG Road",
-                                icon: "exclamationmark.triangle.fill",
-                                color: .red
-                            )
-                            AdminIncidentRow(
-                                severity: "Medium",
-                                title: "Equipment check due",
-                                detail: "ALS-118 defibrillator inspection",
-                                icon: "stethoscope",
-                                color: .orange
-                            )
-                        }
-                    }
-
-                    AdminSection(title: "Configuration", actionTitle: nil) {
-                        AdminConfigurationCard()
-                    }
-
-                    Spacer(minLength: 22)
+                    }.padding(.vertical, 6)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+                if disputes.isEmpty { Text("No open fare disputes").foregroundStyle(.secondary) }
+                if let error { Text(error).foregroundStyle(.red) }
             }
-            .background(Color.appSystemGroupedBackground.ignoresSafeArea())
-            .navigationBarHidden(true)
+            .navigationTitle("Fare disputes").task { await load() }.refreshable { await load() }
+        }
+    }
+
+    private func load() async {
+        do {
+            let value: [AdminDispute] = try await NetworkManager.shared.request(path: "/admin/fare-disputes?status=open")
+            await MainActor.run { disputes = value; error = nil }
+        } catch { await MainActor.run { self.error = error.localizedDescription } }
+    }
+
+    private func resolve(_ dispute: AdminDispute, status: String) {
+        Task {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: ["status": status, "resolution": "Reviewed by RESQ operations."])
+                let _: AdminDisputeMutationResponse = try await NetworkManager.shared.request(path: "/admin/fare-disputes/\(dispute.id)/resolve", method: "PUT", body: data)
+                await load()
+            } catch { await MainActor.run { self.error = error.localizedDescription } }
         }
     }
 }
 
-private struct AdminHeaderView: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Command Center")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundColor(.primary)
-                    Text("Live emergency operations")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Button(action: {}) {
-                    Image(systemName: "bell.badge.fill")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(.red)
-                        .frame(width: 48, height: 48)
-                        .background(Color.appSecondarySystemGroupedBackground)
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 10) {
-                AdminStatusPill(icon: "circle.fill", title: "System online", color: .green)
-                AdminStatusPill(icon: "bolt.fill", title: "3 urgent", color: .red)
-            }
-        }
-    }
+private func adminPaise(_ paise: Int) -> String {
+    (Double(paise) / 100).formatted(.currency(code: "INR").precision(.fractionLength(0)))
 }
 
-private struct AdminStat: Identifiable {
-    let id = UUID()
-    let title: String
-    let value: String
-    let caption: String
-    let icon: String
-    let color: Color
+private func adminMoneyRow(_ title: String, _ paise: Int) -> some View {
+    HStack { Text(title).foregroundStyle(.secondary); Spacer(); Text(adminPaise(paise)).fontWeight(.bold) }
 }
-
-private struct AdminStatCard: View {
-    let stat: AdminStat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: stat.icon)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(stat.color)
-                    .frame(width: 34, height: 34)
-                    .background(stat.color.opacity(0.12))
-                    .clipShape(Circle())
-                Spacer()
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(stat.value)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.primary)
-                Text(stat.caption)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.secondary)
-            }
-
-            Text(stat.title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(stat.color)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 164)
-        .background(Color.appSecondarySystemGroupedBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
-    }
-}
-
-private struct DispatchPulseCard: View {
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.red, Color.black.opacity(0.92)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(height: 190)
-                .shadow(color: .red.opacity(0.18), radius: 20, y: 10)
-
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Label("Live Dispatch", systemImage: "waveform.path.ecg")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.white)
-                    Spacer()
-                    Text("NOW")
-                        .font(.system(size: 12, weight: .black))
-                        .foregroundColor(.red)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                }
-
-                Spacer()
-
-                Text("12 emergency calls active")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-
-                Text("4 units en route, 2 awaiting hospital confirmation")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.74))
-            }
-            .padding(22)
-        }
-    }
-}
-
-private struct AdminSection<Content: View>: View {
-    let title: String
-    let actionTitle: String?
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundColor(.primary)
-                Spacer()
-                if let actionTitle {
-                    Button(actionTitle) { }
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.red)
-                }
-            }
-
-            content
-                .padding(16)
-                .background(Color.appSecondarySystemGroupedBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.04), radius: 12, y: 6)
-        }
-    }
-}
-
-private struct AdminProgressRow: View {
-    let title: String
-    let value: String
-    let progress: Double
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Text(value)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.secondary)
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.appSystemGray5)
-                    Capsule()
-                        .fill(color)
-                        .frame(width: proxy.size.width * progress)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-}
-
-private struct AdminIncidentRow: View {
-    let severity: String
-    let title: String
-    let detail: String
-    let icon: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(color)
-                .frame(width: 42, height: 42)
-                .background(color.opacity(0.12))
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(severity)
-                        .font(.system(size: 11, weight: .black))
-                        .foregroundColor(color)
-                    Text(title)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.primary)
-                }
-                Text(detail)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-private struct AdminConfigurationCard: View {
-    @State private var oxygen = true
-    @State private var defibrillator = true
-    @State private var ventilator = false
-
-    var body: some View {
-        VStack(spacing: 14) {
-            AdminToggleRow(icon: "wind", title: "Oxygen Cylinder", isOn: $oxygen, color: .cyan)
-            AdminToggleRow(icon: "bolt.heart.fill", title: "Defibrillator", isOn: $defibrillator, color: .red)
-            AdminToggleRow(icon: "lungs.fill", title: "Ventilator", isOn: $ventilator, color: .blue)
-        }
-    }
-}
-
-private struct AdminToggleRow: View {
-    let icon: String
-    let title: String
-    @Binding var isOn: Bool
-    let color: Color
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .foregroundColor(color)
-                    .frame(width: 30, height: 30)
-                    .background(color.opacity(0.12))
-                    .clipShape(Circle())
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-            }
-        }
-        .tint(.red)
-    }
-}
-
-private struct AdminStatusPill: View {
-    let icon: String
-    let title: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: icon)
-                .font(.system(size: 8, weight: .bold))
-                .foregroundColor(color)
-            Text(title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(.primary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color.appSecondarySystemGroupedBackground)
-        .clipShape(Capsule())
-    }
-}
-
-private struct AdminPlaceholderView: View {
-    let title: String
-    let subtitle: String
-    let icon: String
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: icon)
-                .font(.system(size: 42, weight: .bold))
-                .foregroundColor(.red)
-                .frame(width: 86, height: 86)
-                .background(Color.red.opacity(0.1))
-                .clipShape(Circle())
-
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 30, weight: .bold))
-                Text(subtitle)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 34)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.appSystemGroupedBackground.ignoresSafeArea())
-    }
-}
-
-#Preview {
-    AdminHomeScreen()
-}
-

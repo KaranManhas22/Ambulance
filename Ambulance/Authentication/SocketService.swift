@@ -21,9 +21,10 @@ class SocketService: ObservableObject {
     
     func connect() {
         guard UserDefaults.standard.string(forKey: "userRole") != nil,
-              UserDefaults.standard.string(forKey: "userId") != nil else { return }
+              UserDefaults.standard.string(forKey: "userId") != nil,
+              let token = NetworkManager.shared.authToken else { return }
         guard socket.status != .connected && socket.status != .connecting else { return }
-        socket.connect()
+        socket.connect(withPayload: ["token": token])
     }
 
     func disconnect() {
@@ -32,10 +33,10 @@ class SocketService: ObservableObject {
 
     private func setupHandlers() {
         socket.on(clientEvent: .connect) { [weak self] (data: [Any], ack: SocketAckEmitter) in
-            guard let role = UserDefaults.standard.string(forKey: "userRole"),
-                  let userId = UserDefaults.standard.string(forKey: "userId") else { return }
+            guard UserDefaults.standard.string(forKey: "userRole") != nil,
+                  UserDefaults.standard.string(forKey: "userId") != nil else { return }
             self?.isConnected = true
-            self?.socket.emit("join", role, userId)
+            self?.socket.emit("join")
             if let bookingId = self?.activeBooking?.id {
                 self?.socket.emit("joinBooking", bookingId)
             }
@@ -153,6 +154,21 @@ class SocketService: ObservableObject {
                     booking.driverLongitude = lon
                     booking.driverLocationUpdatedAt = dict["timestamp"] as? String
                     self.activeBooking = booking
+                }
+            }
+        }
+
+        socket.on("fareFinalized") { [weak self] (data: [Any], ack: SocketAckEmitter) in
+            guard let self, let booking = self.decodeBooking(from: data.first) else { return }
+            DispatchQueue.main.async {
+                self.activeBooking = booking
+                if UserDefaults.standard.string(forKey: "userRole") == "user" {
+                    ActivityNotificationService.shared.notify(
+                        title: "Invoice ready",
+                        body: "Your final RESQ invoice is now available.",
+                        bookingID: booking.id,
+                        activity: "invoice"
+                    )
                 }
             }
         }

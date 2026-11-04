@@ -4,6 +4,14 @@ import CoreLocation
 private struct DriverHeaderProfile: Decodable {
     let fullName: String
     let category: String
+    let verificationStatus: String?
+    let providerType: String?
+    let operatorName: String?
+}
+
+private struct DriverAvailabilityResponse: Decodable {
+    let isOnline: Bool
+    let verificationStatus: String
 }
 
 struct DriverHomeScreen: View {
@@ -11,6 +19,7 @@ struct DriverHomeScreen: View {
     @State private var showingProfile = false
     @State private var showingLogoutAlert = false
     @State private var showingNavigation = false
+    @State private var showingRateCard = false
     @State private var latestSpeed: Double?
     @State private var headerProfile: DriverHeaderProfile?
     
@@ -22,6 +31,10 @@ struct DriverHomeScreen: View {
     @State private var locationService = DriverLiveLocationService()
     @State private var driverAlert: DriverAlert?
     @State private var isUpdatingTrip = false
+    @State private var isChangingAvailability = false
+    @State private var updatingFacilityCode: String?
+    @State private var isFinalizingFare = false
+    @State private var showingPaymentMethods = false
     @State private var presentedDispatch: BookingRequest?
 
     init(previewOnline: Bool = false) {
@@ -66,6 +79,7 @@ struct DriverHomeScreen: View {
         }
         .onChange(of: isOnline) { _, newValue in
             if newValue {
+                configureDriverLocationUpdates()
                 socketService.connect()
                 fetchInitialPendingBookings()
             } else {
@@ -82,7 +96,8 @@ struct DriverHomeScreen: View {
         .onDisappear {
             if !AuthManager.shared.isAuthenticated {
                 socketService.disconnect()
-                stopDriverLocationUpdates()
+                locationService.stop()
+                locationService.onLocationUpdate = nil
             }
         }
         .task {
@@ -90,6 +105,7 @@ struct DriverHomeScreen: View {
             if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return }
             #endif
             headerProfile = try? await NetworkManager.shared.request(path: "/user/profile")
+            await MainActor.run { configureDriverLocationUpdates() }
             if let booking = try? await BookingManager.shared.fetchActiveBooking() {
                 await MainActor.run {
                     isOnline = true
@@ -101,6 +117,9 @@ struct DriverHomeScreen: View {
         }
         .fullScreenCover(isPresented: $showingProfile) {
             DriverProfileView()
+        }
+        .sheet(isPresented: $showingRateCard) {
+            DriverRateCardView()
         }
         .fullScreenCover(isPresented: $showingNavigation) {
             if let booking = socketService.activeBooking {
@@ -158,6 +177,14 @@ struct DriverHomeScreen: View {
                 dismissButton: .default(Text("OK"))
             )
         }
+        .confirmationDialog("How was this trip paid?", isPresented: $showingPaymentMethods, titleVisibility: .visible) {
+            Button("Cash received") { finalizeTrip(paymentMethod: "cash") }
+            Button("Direct UPI received") { finalizeTrip(paymentMethod: "upi_direct") }
+            Button("Not yet paid") { finalizeTrip(paymentMethod: "unpaid") }
+            Button("Subsidized") { finalizeTrip(paymentMethod: "subsidized") }
+            Button("Waived") { finalizeTrip(paymentMethod: "waived") }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var headerView: some View {
@@ -180,6 +207,7 @@ struct DriverHomeScreen: View {
 
             Menu {
                 Button("My profile", systemImage: "person.crop.circle") { showingProfile = true }
+                Button("Provider rate card", systemImage: "indianrupeesign.circle") { showingRateCard = true }
                 Button("Log out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     showingLogoutAlert = true
                 }
@@ -204,9 +232,11 @@ struct DriverHomeScreen: View {
                     .frame(width: 48, height: 48)
                     .background((isOnline ? AppTheme.success : AppTheme.accent).opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(isOnline ? "Ready for requests" : "You’re offline")
+                    Text(headerProfile?.verificationStatus == "approved" ? (isOnline ? "Ready for requests" : "You’re offline") : "Verification required")
                         .font(.title2.weight(.semibold))
-                    Text(isOnline ? "We’ll show new requests here as they arrive." : "Go online when you’re ready to receive ambulance requests.")
+                    Text(headerProfile?.verificationStatus == "approved"
+                         ? (isOnline ? "We’ll show eligible requests here as they arrive." : "Go online when you’re ready to receive ambulance requests.")
+                         : "An administrator must approve your provider, vehicle, facilities, and rate card before you can go online.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -223,12 +253,9 @@ struct DriverHomeScreen: View {
                     .foregroundStyle(isOnline ? AppTheme.successText : .secondary)
             }
 
-            Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-                    isOnline.toggle()
-                }
-            } label: {
+            Button(action: toggleAvailability) {
                 HStack(spacing: 10) {
+                    if isChangingAvailability { ProgressView().tint(.white) }
                     Image(systemName: isOnline ? "power" : "checkmark.shield.fill")
                     Text(socketService.activeBooking != nil ? "Active trip in progress" : (isOnline ? "Go Offline" : "Go Online"))
                 }
@@ -240,7 +267,7 @@ struct DriverHomeScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(ScaleButtonStyle())
-            .disabled(socketService.activeBooking != nil)
+            .disabled(socketService.activeBooking != nil || isChangingAvailability || headerProfile?.verificationStatus != "approved")
         }
         .padding(20)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
@@ -323,6 +350,33 @@ struct DriverHomeScreen: View {
                 DriverRouteRow(dotColor: .blue, title: "Pickup", value: booking.pickupTitle)
                 DriverRouteRow(dotColor: .red, title: "Hospital", value: booking.dropOffTitle)
 
+                if let facilities = booking.requestedFacilities, !facilities.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Requested facilities").font(.subheadline.weight(.bold))
+                        ForEach(facilities) { facility in
+                            let active = booking.usedFacilities?.contains {
+                                $0.facilityCode == facility.facilityCode && $0.stoppedAt == nil
+                            } ?? false
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label(facility.displayName, systemImage: facility.verified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("Approved rate \((Double(facility.providerRatePaise) / 100).formatted(.currency(code: "INR").precision(.fractionLength(0))))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(active ? "Stop" : "Start") {
+                                    updateFacility(booking, facility: facility, start: !active)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(updatingFacilityCode != nil || !["arrived", "picked_up", "heading_to_hospital"].contains(booking.status))
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .background(AppTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+                }
+
                 Button {
                     showingNavigation = true
                 } label: {
@@ -347,6 +401,22 @@ struct DriverHomeScreen: View {
                     .buttonStyle(ScaleButtonStyle())
                     .disabled(isUpdatingTrip)
                 }
+
+                if booking.status == "reached_hospital" {
+                    Button { showingPaymentMethods = true } label: {
+                        HStack {
+                            if isFinalizingFare { ProgressView().tint(.white) }
+                            Label("Finalize invoice & complete", systemImage: "doc.text.fill")
+                        }
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(AppTheme.success, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                    .disabled(isFinalizingFare)
+                }
             }
         }
     }
@@ -370,7 +440,6 @@ struct DriverHomeScreen: View {
         case "arrived": return ("picked_up", "Patient picked up", "person.fill.checkmark")
         case "picked_up": return ("heading_to_hospital", "Start toward hospital", "cross.case.fill")
         case "heading_to_hospital": return ("reached_hospital", "Reached hospital", "building.2.fill")
-        case "reached_hospital": return ("completed", "Complete trip", "checkmark.circle.fill")
         default: return nil
         }
     }
@@ -454,6 +523,95 @@ struct DriverHomeScreen: View {
         }
     }
 
+    private func toggleAvailability() {
+        guard !isChangingAvailability else { return }
+        let requestedState = !isOnline
+        if requestedState {
+            guard let location = locationService.latestLocation,
+                  Date().timeIntervalSince(location.timestamp) < 120 else {
+                locationService.start()
+                driverAlert = DriverAlert(
+                    title: "Current location needed",
+                    message: "Keep location enabled and try again in a moment so RESQ can send only nearby requests."
+                )
+                return
+            }
+        }
+        isChangingAvailability = true
+        Task {
+            do {
+                var payload: [String: Any] = ["isOnline": requestedState]
+                if let location = locationService.latestLocation {
+                    payload["latitude"] = location.coordinate.latitude
+                    payload["longitude"] = location.coordinate.longitude
+                }
+                let body = try JSONSerialization.data(withJSONObject: payload)
+                let response: DriverAvailabilityResponse = try await NetworkManager.shared.request(
+                    path: "/driver/availability", method: "PUT", body: body
+                )
+                await MainActor.run {
+                    isChangingAvailability = false
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                        isOnline = response.isOnline
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isChangingAvailability = false
+                    driverAlert = DriverAlert(title: "Availability unavailable", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func updateFacility(_ booking: BookingRequest, facility: BookingFacility, start: Bool) {
+        guard updatingFacilityCode == nil else { return }
+        updatingFacilityCode = facility.facilityCode
+        Task {
+            do {
+                let updated: BookingRequest
+                if start {
+                    updated = try await BookingManager.shared.startFacility(bookingId: booking.id, facilityCode: facility.facilityCode)
+                } else {
+                    updated = try await BookingManager.shared.stopFacility(bookingId: booking.id, facilityCode: facility.facilityCode)
+                }
+                await MainActor.run {
+                    updatingFacilityCode = nil
+                    socketService.setActiveBooking(updated)
+                }
+            } catch {
+                await MainActor.run {
+                    updatingFacilityCode = nil
+                    driverAlert = DriverAlert(title: "Facility update failed", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func finalizeTrip(paymentMethod: String) {
+        guard let booking = socketService.activeBooking, !isFinalizingFare else { return }
+        isFinalizingFare = true
+        Task {
+            do {
+                let finalized = try await BookingManager.shared.finalizeFare(bookingId: booking.id, paymentMethod: paymentMethod)
+                let completed = try await BookingManager.shared.updateStatus(bookingId: finalized.id, status: "completed")
+                await MainActor.run {
+                    isFinalizingFare = false
+                    socketService.setActiveBooking(completed)
+                    showingNavigation = false
+                    socketService.setActiveBooking(nil)
+                    stopDriverLocationUpdates()
+                    fetchInitialPendingBookings()
+                }
+            } catch {
+                await MainActor.run {
+                    isFinalizingFare = false
+                    driverAlert = DriverAlert(title: "Invoice not finalized", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
     private func hideBooking(_ booking: BookingRequest) {
         guard let id = booking.id as String? else { return }
         hiddenBookingIDs.insert(id)
@@ -463,14 +621,26 @@ struct DriverHomeScreen: View {
     }
 
     private func startDriverLocationUpdates(for bookingId: String) {
+        activeBookingID = bookingId
+        configureDriverLocationUpdates()
+    }
+
+    private func configureDriverLocationUpdates() {
         locationService.onLocationUpdate = { location in
             latestSpeed = location.speed >= 0 ? location.speed * 3.6 : nil
-            if var booking = socketService.activeBooking, booking.id == bookingId {
+            if var booking = socketService.activeBooking, booking.id == activeBookingID {
                 booking.driverLatitude = location.coordinate.latitude
                 booking.driverLongitude = location.coordinate.longitude
                 socketService.setActiveBooking(booking)
             }
             Task {
+                if isOnline, locationService.shouldSendPresenceUpdate() {
+                    try? await BookingManager.shared.updateDriverLocation(
+                        latitude: location.coordinate.latitude,
+                        longitude: location.coordinate.longitude
+                    )
+                }
+                guard let bookingId = activeBookingID else { return }
                 do {
                     try await BookingManager.shared.updateLocation(
                         bookingId: bookingId,
@@ -486,9 +656,8 @@ struct DriverHomeScreen: View {
     }
 
     private func stopDriverLocationUpdates() {
-        locationService.stop()
-        locationService.onLocationUpdate = nil
         activeBookingID = nil
+        if !isOnline { locationService.stop() }
     }
 
     private func acceptBooking(_ booking: BookingRequest) {
@@ -527,6 +696,8 @@ struct DriverHomeScreen: View {
 private final class DriverLiveLocationService: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     var onLocationUpdate: ((CLLocation) -> Void)?
+    private(set) var latestLocation: CLLocation?
+    private var lastPresenceUpdate: Date = .distantPast
 
     override init() {
         super.init()
@@ -552,6 +723,12 @@ private final class DriverLiveLocationService: NSObject, CLLocationManagerDelega
         manager.stopUpdatingLocation()
     }
 
+    func shouldSendPresenceUpdate() -> Bool {
+        guard Date().timeIntervalSince(lastPresenceUpdate) >= 20 else { return false }
+        lastPresenceUpdate = Date()
+        return true
+    }
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else { return }
         manager.startUpdatingLocation()
@@ -559,6 +736,7 @@ private final class DriverLiveLocationService: NSObject, CLLocationManagerDelega
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
+        latestLocation = location
         onLocationUpdate?(location)
     }
 }
@@ -577,7 +755,8 @@ private struct DriverBookingRequestCard: View {
     
 
     private var fareText: String {
-        booking.estimatedFare.formatted(.currency(code: "INR").precision(.fractionLength(0)))
+        (Double(booking.providerMaximumPayoutPaise ?? booking.displayFarePaise) / 100)
+            .formatted(.currency(code: "INR").precision(.fractionLength(0)))
     }
 
     private var routeText: String {
@@ -661,12 +840,12 @@ private struct DriverBookingRequestCard: View {
                     .lineLimit(2)
             }
 
-            if !booking.addOns.isEmpty {
+            if let facilities = booking.requestedFacilities, !facilities.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
-                    Text(booking.addOns.joined(separator: " • "))
+                    Text(facilities.map(\.displayName).joined(separator: " • "))
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(.secondary)
                         .lineLimit(2)
@@ -674,7 +853,7 @@ private struct DriverBookingRequestCard: View {
             }
 
             HStack {
-                Text("Estimated fare")
+                Text("Locked maximum payout")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()

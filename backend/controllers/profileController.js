@@ -15,11 +15,14 @@ exports.updateProfile = async (req, res) => {
     const user = req.user;
 
     if (user) {
-      // Update fields dynamically
-      Object.keys(req.body).forEach(key => {
-        if (key !== 'password') {
-          user[key] = req.body[key];
-        }
+      const patientFields = ['fullName', 'phoneNumber', 'emergencyContact', 'bloodGroup', 'medicalNotes'];
+      const driverFields = [
+        'fullName', 'phoneNumber', 'operatorName', 'vehicleRegistrationDocumentUrls',
+        'insurance', 'equipmentPhotographUrls', 'medicalStaffDetails', 'maximumServiceRadiusKm'
+      ];
+      const allowedFields = user.role === 'driver' ? driverFields : patientFields;
+      allowedFields.forEach(key => {
+        if (Object.prototype.hasOwnProperty.call(req.body, key)) user[key] = req.body[key];
       });
 
       if (req.body.password) {
@@ -27,7 +30,9 @@ exports.updateProfile = async (req, res) => {
       }
 
       const updatedUser = await user.save();
-      res.json(updatedUser);
+      const safeUser = updatedUser.toObject();
+      delete safeUser.password;
+      res.json(safeUser);
     } else {
       res.status(404).json({ message: 'User not found' });
     }

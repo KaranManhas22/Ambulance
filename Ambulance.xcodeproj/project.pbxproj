@@ -43,6 +43,9 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Views/BookingHistoryView.swift,
+				Views/DriverHomeScreen.swift,
+				Views/patientHomeScreen.swift,
 			);
 			target = B3BD966C2FC97E5900D6DC73 /* Ambulance */;
 		};
