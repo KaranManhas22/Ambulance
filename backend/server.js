@@ -14,10 +14,8 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
-const jwt = require('jsonwebtoken');
-const User = require('./models/User');
 const Driver = require('./models/Driver');
-const Admin = require('./models/Admin');
+const { authenticateToken } = require('./services/sessionService');
 const Booking = require('./models/Booking');
 const ProviderRateCard = require('./models/ProviderRateCard');
 const { createRateLimit } = require('./middlewares/rateLimit');
@@ -105,14 +103,9 @@ io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Authentication required'));
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    let account;
-    if (decoded.role === 'driver') account = await Driver.findById(decoded.id).select('-password');
-    else if (decoded.role === 'admin') account = await Admin.findById(decoded.id);
-    else account = await User.findById(decoded.id).select('-password');
-    if (!account) return next(new Error('Account not found'));
+    const account = await authenticateToken(token);
     socket.user = account;
-    socket.userRole = decoded.role;
+    socket.userRole = account.role;
     return next();
   } catch (_error) {
     return next(new Error('Invalid socket session'));

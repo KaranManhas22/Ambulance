@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Driver = require('../models/Driver');
 const Admin = require('../models/Admin');
+const { normalizeEmail, emailFilter, emailIsRegistered } = require('../services/accountService');
 const { PROVIDER_TYPES, AMBULANCE_CATEGORIES, FACILITY_CODES } = require('../constants/serviceCatalog');
 
 const generateToken = (id, role) => {
@@ -12,9 +13,10 @@ const generateToken = (id, role) => {
 
 exports.registerPatient = async (req, res) => {
   try {
-    const { fullName, email, phoneNumber, password, emergencyContact, bloodGroup, medicalNotes } = req.body;
+    const { fullName, phoneNumber, password, emergencyContact, bloodGroup, medicalNotes } = req.body;
+    const email = normalizeEmail(req.body.email);
 
-    const userExists = await User.findOne({ email });
+    const userExists = await emailIsRegistered(email);
     if (userExists) {
       return res.status(400).json({ message: 'User already exists' });
     }
@@ -42,12 +44,13 @@ exports.registerPatient = async (req, res) => {
 exports.registerDriver = async (req, res) => {
   try {
     const {
-      fullName, email, phoneNumber, password, licenseNumber, experienceYears,
+      fullName, phoneNumber, password, licenseNumber, experienceYears,
       vehicleRegistration, category, providerType, operatorName, serviceRegion,
       vehicleCategory, vehicleRegistrationDocumentUrls, insurance,
       equipmentPhotographUrls, medicalStaffDetails, availableFacilities,
       maximumServiceRadiusKm
     } = req.body;
+    const email = normalizeEmail(req.body.email);
 
     if (!AMBULANCE_CATEGORIES.includes(category) || !PROVIDER_TYPES.includes(providerType)) {
       return res.status(400).json({ message: 'A valid ambulance category and provider type are required' });
@@ -65,7 +68,7 @@ exports.registerDriver = async (req, res) => {
       return res.status(400).json({ message: 'One or more facilities are not supported' });
     }
 
-    const driverExists = await Driver.findOne({ email });
+    const driverExists = await emailIsRegistered(email);
     if (driverExists) {
       return res.status(400).json({ message: 'Driver already exists' });
     }
@@ -95,50 +98,28 @@ exports.registerDriver = async (req, res) => {
   }
 };
 
-exports.registerAdmin = async (req, res) => {
-  try {
-    if (!process.env.ADMIN_REGISTRATION_SECRET) {
-      return res.status(503).json({ message: 'Administrator registration is disabled' });
-    }
-    if (req.body.registrationSecret !== process.env.ADMIN_REGISTRATION_SECRET) {
-      return res.status(403).json({ message: 'Invalid administrator registration secret' });
-    }
-    const { fullName, email, phoneNumber, password } = req.body;
-    if (!fullName || !email || !password || password.length < 10) {
-      return res.status(400).json({ message: 'Name, email, and a password of at least 10 characters are required' });
-    }
-    if (await Admin.findOne({ email: String(email).toLowerCase() })) {
-      return res.status(409).json({ message: 'Administrator already exists' });
-    }
-    const admin = await Admin.create({ fullName, email, phoneNumber, password });
-    res.status(201).json({
-      _id: admin.id,
-      fullName: admin.fullName,
-      email: admin.email,
-      role: admin.role,
-      token: generateToken(admin._id, admin.role)
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const { password } = req.body;
+    if (!email || typeof password !== 'string' || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+    const filter = emailFilter(email);
 
     // Administrator credentials are stored separately and can be disabled centrally.
-    let user = await Admin.findOne({ email: String(email).toLowerCase(), active: true }).select('+password');
+    let user = await Admin.findOne(filter).select('+password');
     let role = 'admin';
+    if (user && !user.active) return res.status(401).json({ message: 'Invalid email or password' });
 
     if (!user) {
-      user = await Driver.findOne({ email }).select('+password');
+      user = await Driver.findOne(filter).select('+password');
       role = 'driver';
     }
     
     // If not driver, check User
     if (!user) {
-      user = await User.findOne({ email }).select('+password');
+      user = await User.findOne(filter).select('+password');
       role = 'user';
     }
 

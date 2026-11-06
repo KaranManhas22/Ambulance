@@ -5,6 +5,11 @@ const { protect, authorizeRoles } = require('../middlewares/authMiddleware');
 const router = express.Router();
 router.use(protect, authorizeRoles('admin'));
 
+router.get('/me', (req, res) => {
+  const { id, fullName, email } = req.user;
+  res.json({ _id: id, fullName, email, role: 'admin' });
+});
+
 router.get('/pricing-policies', controller.listPricingPolicies);
 router.post('/pricing-policies', controller.createPricingPolicy);
 router.put('/pricing-policies/:id', controller.updatePricingPolicy);

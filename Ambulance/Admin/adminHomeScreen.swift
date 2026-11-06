@@ -108,20 +108,48 @@ private struct AdminAvailabilityResponse: Decodable { let isOnline: Bool }
 private struct AdminRateMutationResponse: Decodable { let status: String }
 private struct AdminDisputeMutationResponse: Decodable { let status: String }
 
+private struct AdminAccount: Decodable {
+    let fullName: String
+    let email: String
+}
+
 struct AdminHomeScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingLogoutAlert = false
+    @State private var account: AdminAccount?
+    @State private var accessError: String?
+    @State private var isCheckingAccess = true
 
     var body: some View {
-        TabView {
-            AdminOverviewView().tabItem { Label("Overview", systemImage: "chart.bar.fill") }
-            AdminPricingView().tabItem { Label("Pricing", systemImage: "indianrupeesign.circle.fill") }
-            AdminVerificationView().tabItem { Label("Providers", systemImage: "checkmark.seal.fill") }
-            AdminDisputesView().tabItem { Label("Disputes", systemImage: "exclamationmark.bubble.fill") }
+        Group {
+            if isCheckingAccess {
+                AppLoadingView(title: "Checking administrator access")
+            } else if account != nil {
+                TabView {
+                    AdminOverviewView().tabItem { Label("Overview", systemImage: "chart.bar.fill") }
+                    AdminPricingView().tabItem { Label("Pricing", systemImage: "indianrupeesign.circle.fill") }
+                    AdminVerificationView().tabItem { Label("Providers", systemImage: "checkmark.seal.fill") }
+                    AdminDisputesView().tabItem { Label("Disputes", systemImage: "exclamationmark.bubble.fill") }
+                }
+            } else {
+                AppRetryView(title: "Administrator access unavailable", message: accessError ?? "Please sign in again.") {
+                    Task { await verifyAccess() }
+                }
+                .padding(24)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppPageBackground())
         .tint(AppTheme.accent)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
-                Label("RESQ Admin", systemImage: "waveform.path.ecg").font(.headline)
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("RESQ Admin", systemImage: "waveform.path.ecg").font(.headline)
+                    if let account {
+                        Text("\(account.fullName) · \(account.email)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
                 Spacer()
                 Button("Log out", systemImage: "rectangle.portrait.and.arrow.right") { showingLogoutAlert = true }
                     .font(.subheadline.weight(.semibold))
@@ -131,6 +159,24 @@ struct AdminHomeScreen: View {
         .alert("Log out?", isPresented: $showingLogoutAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Log out", role: .destructive) { AuthManager.shared.signOut() }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await verifyAccess() }
+        }
+    }
+
+    @MainActor
+    private func verifyAccess() async {
+        isCheckingAccess = true
+        accessError = nil
+        defer { isCheckingAccess = false }
+        do {
+            let verified: AdminAccount = try await NetworkManager.shared.request(path: "/admin/me")
+            guard !Task.isCancelled else { return }
+            account = verified
+        } catch {
+            account = nil
+            if !Task.isCancelled { accessError = error.localizedDescription }
         }
     }
 }

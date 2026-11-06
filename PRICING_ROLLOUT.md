@@ -5,10 +5,10 @@ The backend is now authoritative for quotes, policy versions, provider rates, bo
 ## Safe deployment order
 
 1. Back up MongoDB and deploy the backend code.
-2. Set a random `JWT_SECRET` of at least 32 characters and a temporary `ADMIN_REGISTRATION_SECRET` in the server environment.
+2. Set a random `JWT_SECRET` of at least 32 characters in the server environment.
 3. From `backend`, run `npm run seed:pricing` to install the versioned Jalandhar/Punjab BLS, ALS, ICU, and Neonatal policies.
 4. Run `npm run migrate:drivers` for a read-only count, review it, then run `npm run migrate:drivers:apply`. Migrated drivers are deliberately offline and `pending_verification`.
-5. Create the first admin through `POST /api/auth/register/admin` with the temporary registration secret. Remove or rotate that secret immediately afterward.
+5. From a trusted terminal in `backend`, run `npm run admin:create` against the intended database. It prompts for the administrator's name, email, optional phone, and a hidden password. See [ADMIN_SETUP.md](backend/ADMIN_SETUP.md). The old `/api/auth/register/admin` route has been removed; remove any obsolete `ADMIN_REGISTRATION_SECRET` environment setting.
 6. In the admin app, verify each provider and facility, then approve a submitted rate card. A driver cannot go online without both approvals.
 7. Smoke-test a patient quote, booking acceptance, facility start/stop, fare finalization, invoice, and dispute before releasing the iOS build.
 

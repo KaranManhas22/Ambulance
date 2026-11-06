@@ -74,6 +74,11 @@ struct LoginScreen: View {
                     .padding(.top, 28)
                     .padding(.bottom, 24)
 
+                Label("Administrators sign in here with their assigned email and password.", systemImage: "person.badge.shield.checkmark")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Spacer(minLength: 24)
               }
               .padding(.horizontal, 24)
